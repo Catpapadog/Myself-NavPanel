@@ -6,6 +6,7 @@ import { api } from './api'
 import TopBentoBar from './components/TopBentoBar.vue'
 import ServiceCard from './components/ServiceCard.vue'
 import ItemModal from './components/ItemModal.vue'
+import SettingsDrawer from './components/SettingsDrawer.vue'
 
 const groups = ref([])
 const items = ref([])
@@ -29,6 +30,7 @@ const editMode = ref(false)
 const itemModalOpen = ref(false)
 const editingItem = ref(null)
 const modalDefaultGroupId = ref(undefined)
+const settingsDrawerOpen = ref(false)
 
 const toast = ref(null)
 let toastTimer = null
@@ -333,6 +335,13 @@ async function handleItemSaved() {
   showToast(editingItem.value ? '服务卡片已更新' : '已添加新服务卡片', 'success')
 }
 
+async function handleSettingsUpdated({ reloadMetrics = false } = {}) {
+  await loadCoreData()
+  if (reloadMetrics) {
+    loadSystemMetrics(true)
+  }
+}
+
 onMounted(async () => {
   await loadCoreData()
   loadSystemMetrics(false)
@@ -362,6 +371,7 @@ onBeforeUnmount(() => {
         :refreshing="refreshing"
         @submit-search="handleSmartSearch"
         @toggle-theme="handleToggleTheme"
+        @open-settings="settingsDrawerOpen = true"
         @toggle-edit="editMode = !editMode"
         @refresh-system="loadSystemMetrics(true)"
       />
@@ -482,10 +492,10 @@ onBeforeUnmount(() => {
             :key="section.key"
             class="space-y-2.5"
           >
-            <!-- Refined Section Heading with Hairline Divider (shown in '全部' view) -->
+            <!-- Refined Section Heading with Full-Width Hairline Divider (shown in '全部' view) -->
             <div
               v-if="activeGroupId === 'all'"
-              class="flex items-center gap-2.5 px-0.5"
+              class="flex items-center gap-2.5 pl-0.5"
             >
               <h2 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
                 {{ section.name }}
@@ -496,7 +506,7 @@ onBeforeUnmount(() => {
                 {{ section.items.length }}
               </span>
               <div
-                class="flex-1 h-px bg-gradient-to-r from-black/[0.06] dark:from-white/[0.07] to-transparent"
+                class="flex-1 h-px rounded-full bg-black/[0.07] dark:bg-white/[0.08]"
                 aria-hidden="true"
               />
             </div>
@@ -589,6 +599,17 @@ onBeforeUnmount(() => {
       :default-group-id="modalDefaultGroupId"
       @close="itemModalOpen = false"
       @saved="handleItemSaved"
+    />
+
+    <!-- Settings Drawer (Categories, Density, Backup/Restore) -->
+    <SettingsDrawer
+      :open="settingsDrawerOpen"
+      :groups="groups"
+      :group-count-map="groupCountMap"
+      :settings="settings"
+      @close="settingsDrawerOpen = false"
+      @updated="handleSettingsUpdated"
+      @notify="({ text, type }) => showToast(text, type)"
     />
 
     <!-- Toast Notification -->

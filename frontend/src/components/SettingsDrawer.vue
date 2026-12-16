@@ -1,0 +1,805 @@
+<script setup>
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Download,
+  FolderPlus,
+  Loader2,
+  Pencil,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-vue-next'
+import { api } from '../api'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  groups: { type: Array, default: () => [] },
+  groupCountMap: { type: Object, default: () => new Map() },
+  settings: { type: Object, required: true },
+})
+
+const emit = defineEmits(['close', 'updated', 'notify'])
+
+const dialogRef = ref(null)
+const importInputRef = ref(null)
+let pressedOutside = false
+
+const SEARCH_PRESETS = [
+  { label: 'Google', url: 'https://www.google.com/search?q=' },
+  { label: 'Bing', url: 'https://www.bing.com/search?q=' },
+  { label: '百度', url: 'https://www.baidu.com/s?wd=' },
+  { label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+]
+
+const localSettings = reactive({
+  site_title: 'BentoNAS',
+  density: 'compact',
+  show_stats: true,
+  search_engine: 'https://www.google.com/search?q=',
+})
+
+const savingSettings = ref(false)
+
+// Group management state
+const newGroupName = ref('')
+const addingGroup = ref(false)
+const editingGroupId = ref(null)
+const editingGroupName = ref('')
+const savingGroupId = ref(null)
+const confirmingDeleteId = ref(null)
+let deleteConfirmTimer = null
+
+// Backup & Restore state
+const exporting = ref(false)
+const importing = ref(false)
+const pendingImport = ref(null)
+
+// Feature detection for top-layer exit animation fallback (Firefox / Safari)
+let supportsDisplayTransition
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false
+  }
+  const probe = document.createElement('div')
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
+  document.body.appendChild(probe)
+  getComputedStyle(probe).display
+  probe.style.display = 'none'
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block'
+  probe.remove()
+  return supportsDisplayTransition
+}
+
+function supportsTopLayerExit() {
+  return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay()
+}
+
+async function closeTopLayer(element) {
+  if (!element || !element.open) return
+  if (!supportsTopLayerExit()) {
+    if (element.hasAttribute('data-closing')) return
+    element.setAttribute('data-closing', '')
+    const animations = element.getAnimations({ subtree: true })
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 350)),
+      ])
+    }
+    if (!element.hasAttribute('data-closing')) return
+    element.removeAttribute('data-closing')
+  }
+  if (element.open) element.close()
+}
+
+function requestClose() {
+  closeTopLayer(dialogRef.value)
+}
+
+function handleNativeCancel(e) {
+  if (!supportsTopLayerExit()) {
+    e.preventDefault()
+    closeTopLayer(dialogRef.value)
+  }
+}
+
+function isOutsideDialog(e, dialog) {
+  if (!dialog || e.target !== dialog) return false
+  const r = dialog.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+
+function handlePointerDown(e) {
+  if ('closedBy' in HTMLDialogElement.prototype) return
+  pressedOutside = isOutsideDialog(e, dialogRef.value)
+}
+
+function handlePointerUp(e) {
+  if ('closedBy' in HTMLDialogElement.prototype) return
+  if (pressedOutside && isOutsideDialog(e, dialogRef.value)) {
+    requestClose()
+  }
+  pressedOutside = false
+}
+
+function handleNativeClose() {
+  dialogRef.value?.removeAttribute('data-closing')
+  resetTransientStates()
+  if (props.open) emit('close')
+}
+
+function syncFromProps() {
+  localSettings.site_title = props.settings.site_title || 'BentoNAS'
+  localSettings.density = props.settings.density === 'comfortable' ? 'comfortable' : 'compact'
+  localSettings.show_stats = String(props.settings.show_stats) !== 'false'
+  localSettings.search_engine =
+    props.settings.search_engine || 'https://www.google.com/search?q='
+}
+
+function resetTransientStates() {
+  editingGroupId.value = null
+  editingGroupName.value = ''
+  confirmingDeleteId.value = null
+  pendingImport.value = null
+  if (deleteConfirmTimer) {
+    window.clearTimeout(deleteConfirmTimer)
+    deleteConfirmTimer = null
+  }
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    const dialog = dialogRef.value
+    if (!dialog) return
+    if (isOpen) {
+      dialog.removeAttribute('data-closing')
+      syncFromProps()
+      resetTransientStates()
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
+      closeTopLayer(dialog)
+    }
+  }
+)
+
+watch(
+  () => props.settings,
+  () => {
+    if (props.open) syncFromProps()
+  },
+  { deep: true }
+)
+
+async function patchSetting(payload, successMsg) {
+  try {
+    await api.updateSettings(payload)
+    emit('updated', { reloadMetrics: Object.prototype.hasOwnProperty.call(payload, 'show_stats') })
+    if (successMsg) emit('notify', { text: successMsg, type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '设置保存失败', type: 'error' })
+  }
+}
+
+async function handleSelectDensity(mode) {
+  if (localSettings.density === mode) return
+  localSettings.density = mode
+  await patchSetting(
+    { density: mode },
+    mode === 'compact' ? '已切换为紧凑布局' : '已切换为舒适布局'
+  )
+}
+
+async function handleToggleShowStats(checked) {
+  localSettings.show_stats = checked
+  await patchSetting({ show_stats: checked ? 'true' : 'false' })
+}
+
+async function handleSaveGeneralSettings() {
+  savingSettings.value = true
+  try {
+    await api.updateSettings({
+      site_title: localSettings.site_title.trim() || 'BentoNAS',
+      search_engine:
+        localSettings.search_engine.trim() || 'https://www.google.com/search?q=',
+    })
+    emit('updated', { reloadMetrics: false })
+    emit('notify', { text: '偏好设置已保存', type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '保存设置失败', type: 'error' })
+  } finally {
+    savingSettings.value = false
+  }
+}
+
+// Group CRUD
+async function handleAddGroup() {
+  const name = newGroupName.value.trim()
+  if (!name || addingGroup.value) return
+  addingGroup.value = true
+  try {
+    await api.createGroup({ name })
+    newGroupName.value = ''
+    emit('updated', { reloadMetrics: false })
+    emit('notify', { text: `已添加分类「${name}」`, type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '创建分类失败', type: 'error' })
+  } finally {
+    addingGroup.value = false
+  }
+}
+
+function startEditGroup(group) {
+  confirmingDeleteId.value = null
+  editingGroupId.value = group.id
+  editingGroupName.value = group.name
+}
+
+function cancelEditGroup() {
+  editingGroupId.value = null
+  editingGroupName.value = ''
+}
+
+async function saveEditGroup(group) {
+  const name = editingGroupName.value.trim()
+  if (!name) return
+  if (name === group.name) {
+    cancelEditGroup()
+    return
+  }
+  savingGroupId.value = group.id
+  try {
+    await api.updateGroup(group.id, { name })
+    cancelEditGroup()
+    emit('updated', { reloadMetrics: false })
+    emit('notify', { text: '分类名称已更新', type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '更新分类失败', type: 'error' })
+  } finally {
+    savingGroupId.value = null
+  }
+}
+
+async function moveGroup(index, delta) {
+  const targetIdx = index + delta
+  if (targetIdx < 0 || targetIdx >= props.groups.length) return
+  const current = props.groups[index]
+  const sibling = props.groups[targetIdx]
+  savingGroupId.value = current.id
+  try {
+    // Re-index deterministically to guarantee distinct sort_order values
+    const ordered = [...props.groups]
+    ordered[index] = sibling
+    ordered[targetIdx] = current
+    await Promise.all(
+      ordered.map((g, idx) =>
+        g.sort_order !== idx ? api.updateGroup(g.id, { sort_order: idx }) : Promise.resolve()
+      )
+    )
+    emit('updated', { reloadMetrics: false })
+  } catch (err) {
+    emit('notify', { text: err.message || '分类排序失败', type: 'error' })
+  } finally {
+    savingGroupId.value = null
+  }
+}
+
+async function handleDeleteGroup(group) {
+  if (confirmingDeleteId.value !== group.id) {
+    confirmingDeleteId.value = group.id
+    if (deleteConfirmTimer) window.clearTimeout(deleteConfirmTimer)
+    deleteConfirmTimer = window.setTimeout(() => {
+      confirmingDeleteId.value = null
+      deleteConfirmTimer = null
+    }, 3000)
+    return
+  }
+  confirmingDeleteId.value = null
+  if (deleteConfirmTimer) {
+    window.clearTimeout(deleteConfirmTimer)
+    deleteConfirmTimer = null
+  }
+  savingGroupId.value = group.id
+  try {
+    await api.deleteGroup(group.id)
+    emit('updated', { reloadMetrics: false })
+    emit('notify', { text: `已删除分类「${group.name}」`, type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '删除分类失败', type: 'error' })
+  } finally {
+    savingGroupId.value = null
+  }
+}
+
+// JSON Backup Export & Import
+async function handleExportBackup() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const data = await api.exportBackup()
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    })
+    const url = URL.createObjectURL(blob)
+    const now = new Date()
+    const pad = (n) => String(n).padStart(2, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `bentonas-backup-${stamp}.json`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    emit('notify', { text: '已导出 JSON 备份文件', type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '导出备份失败', type: 'error' })
+  } finally {
+    exporting.value = false
+  }
+}
+
+function handleImportFileChange(e) {
+  const file = e.target.files?.[0]
+  if (importInputRef.value) importInputRef.value.value = ''
+  if (!file) return
+
+  const reader = new FileReader()
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ''))
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !Array.isArray(parsed.groups) ||
+        !Array.isArray(parsed.items)
+      ) {
+        emit('notify', { text: '无效的 BentoNAS 备份 JSON 文件', type: 'error' })
+        return
+      }
+      pendingImport.value = {
+        fileName: file.name,
+        payload: {
+          version: parsed.version ?? 1,
+          groups: parsed.groups,
+          items: parsed.items,
+          settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+        },
+        groupCount: parsed.groups.length,
+        itemCount: parsed.items.length,
+      }
+    } catch {
+      emit('notify', { text: 'JSON 解析失败，请检查文件格式', type: 'error' })
+    }
+  }
+  reader.readAsText(file, 'utf-8')
+}
+
+async function confirmImportBackup() {
+  if (!pendingImport.value || importing.value) return
+  importing.value = true
+  try {
+    const res = await api.importBackup(pendingImport.value.payload)
+    pendingImport.value = null
+    emit('updated', { reloadMetrics: true })
+    emit('notify', {
+      text: `已恢复备份：${res.groups ?? 0} 个分类、${res.items ?? 0} 个服务`,
+      type: 'success',
+    })
+  } catch (err) {
+    emit('notify', { text: err.message || '导入备份失败', type: 'error' })
+  } finally {
+    importing.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (deleteConfirmTimer) window.clearTimeout(deleteConfirmTimer)
+})
+</script>
+
+<template>
+  <dialog
+    ref="dialogRef"
+    class="bento-drawer"
+    closedby="any"
+    aria-labelledby="settings-drawer-title"
+    @cancel="handleNativeCancel"
+    @close="handleNativeClose"
+    @pointerdown="handlePointerDown"
+    @pointerup="handlePointerUp"
+  >
+    <div
+      class="h-full w-full flex flex-col bg-white dark:bg-[#141418] border-l border-black/[0.08] dark:border-white/[0.09] shadow-2xl text-slate-900 dark:text-slate-100"
+    >
+      <!-- Header -->
+      <div
+        class="shrink-0 flex items-center justify-between px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.07]"
+      >
+        <div>
+          <h2 id="settings-drawer-title" class="text-[15px] font-semibold leading-tight">
+            面板设置
+          </h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            管理分类、显示密度与 JSON 备份恢复
+          </p>
+        </div>
+        <button
+          type="button"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+          aria-label="关闭设置抽屉"
+          @click="requestClose"
+        >
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <!-- Scrollable Content -->
+      <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-6">
+        <!-- Section 1: Display Density & Appearance -->
+        <section class="space-y-3">
+          <h3 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+            界面与密度
+          </h3>
+
+          <!-- Density Segmented Control -->
+          <div
+            class="p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] space-y-2.5"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-700 dark:text-slate-200">
+                网格行高密度
+              </span>
+              <span class="text-[11px] text-slate-400 dark:text-slate-500">
+                {{ localSettings.density === 'compact' ? '88px 紧凑' : '96px 舒适' }}
+              </span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05]">
+              <button
+                type="button"
+                class="h-8 rounded-lg text-xs font-medium transition-all cursor-pointer bento-focus"
+                :class="
+                  localSettings.density === 'compact'
+                    ? 'bg-white dark:bg-[#22222A] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                "
+                @click="handleSelectDensity('compact')"
+              >
+                紧凑模式
+              </button>
+              <button
+                type="button"
+                class="h-8 rounded-lg text-xs font-medium transition-all cursor-pointer bento-focus"
+                :class="
+                  localSettings.density === 'comfortable'
+                    ? 'bg-white dark:bg-[#22222A] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                "
+                @click="handleSelectDensity('comfortable')"
+              >
+                舒适模式
+              </button>
+            </div>
+          </div>
+
+          <!-- Show Status Capsule Switch -->
+          <label
+            class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] cursor-pointer select-none"
+          >
+            <div>
+              <div class="text-xs font-medium text-slate-700 dark:text-slate-200">
+                顶栏 NAS 状态胶囊
+              </div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">
+                展示 CPU、内存占用与磁盘剩余空间
+              </div>
+            </div>
+            <span class="relative inline-flex items-center shrink-0">
+              <input
+                type="checkbox"
+                role="switch"
+                :checked="localSettings.show_stats"
+                class="sr-only peer"
+                @change="handleToggleShowStats($event.target.checked)"
+              />
+              <span
+                class="w-9 h-5 rounded-full bg-slate-300 dark:bg-white/15 peer-checked:bg-blue-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-[#141418] transition-colors"
+              />
+              <span
+                class="pointer-events-none absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
+              />
+            </span>
+          </label>
+
+          <!-- Site Title & Search Engine Form -->
+          <form
+            class="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] space-y-3"
+            @submit.prevent="handleSaveGeneralSettings"
+          >
+            <div>
+              <label
+                for="setting-site-title"
+                class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+              >
+                站点标题
+              </label>
+              <input
+                id="setting-site-title"
+                v-model="localSettings.site_title"
+                type="text"
+                maxlength="40"
+                placeholder="BentoNAS"
+                class="w-full h-9 px-3 rounded-xl text-xs bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+              />
+            </div>
+
+            <div>
+              <label
+                for="setting-search-engine"
+                class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
+              >
+                默认搜索引擎
+              </label>
+              <div class="flex flex-wrap gap-1.5 mb-2">
+                <button
+                  v-for="preset in SEARCH_PRESETS"
+                  :key="preset.label"
+                  type="button"
+                  class="px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    localSettings.search_engine === preset.url
+                      ? 'bg-blue-500/[0.12] border-blue-500/50 text-blue-600 dark:text-blue-400'
+                      : 'bg-white/80 dark:bg-white/[0.04] border-black/[0.06] dark:border-white/[0.07] text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08]'
+                  "
+                  @click="localSettings.search_engine = preset.url"
+                >
+                  {{ preset.label }}
+                </button>
+              </div>
+              <input
+                id="setting-search-engine"
+                v-model="localSettings.search_engine"
+                type="text"
+                placeholder="https://www.google.com/search?q="
+                class="w-full h-9 px-3 rounded-xl text-xs font-mono bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+              />
+            </div>
+
+            <div class="flex justify-end">
+              <button
+                type="submit"
+                :disabled="savingSettings"
+                class="h-8 px-3.5 rounded-xl text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-60 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer bento-focus"
+              >
+                <Loader2 v-if="savingSettings" class="w-3.5 h-3.5 animate-spin" />
+                <span>保存站点与搜索配置</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Section 2: Category Management -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              分类管理
+            </h3>
+            <span class="text-[11px] text-slate-400 dark:text-slate-500">
+              删除分类后服务将归入未分组
+            </span>
+          </div>
+
+          <!-- Add Group Row -->
+          <form class="flex items-center gap-2" @submit.prevent="handleAddGroup">
+            <input
+              v-model="newGroupName"
+              type="text"
+              maxlength="64"
+              placeholder="输入新分类名称..."
+              aria-label="新分类名称"
+              class="flex-1 min-w-0 h-9 px-3 rounded-xl text-xs bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+            />
+            <button
+              type="submit"
+              :disabled="!newGroupName.trim() || addingGroup"
+              class="h-9 px-3 rounded-xl text-xs font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:opacity-90 disabled:opacity-40 inline-flex items-center gap-1.5 shrink-0 transition-opacity cursor-pointer bento-focus"
+            >
+              <Loader2 v-if="addingGroup" class="w-3.5 h-3.5 animate-spin" />
+              <FolderPlus v-else class="w-3.5 h-3.5" />
+              <span>添加</span>
+            </button>
+          </form>
+
+          <!-- Group List -->
+          <div
+            v-if="groups.length > 0"
+            class="divide-y divide-black/[0.05] dark:divide-white/[0.06] rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] overflow-hidden"
+          >
+            <div
+              v-for="(group, index) in groups"
+              :key="group.id"
+              class="flex items-center justify-between gap-2 px-3 py-2.5"
+            >
+              <template v-if="editingGroupId === group.id">
+                <input
+                  v-model="editingGroupName"
+                  type="text"
+                  maxlength="64"
+                  class="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-white/[0.07] border border-blue-500/60 outline-none"
+                  @keydown.enter.prevent="saveEditGroup(group)"
+                  @keydown.esc.prevent="cancelEditGroup"
+                />
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center bg-blue-500 text-white hover:bg-blue-600 transition-colors cursor-pointer"
+                    title="保存名称"
+                    @click="saveEditGroup(group)"
+                  >
+                    <Check class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                    title="取消"
+                    @click="cancelEditGroup"
+                  >
+                    <X class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                  <span class="text-xs font-medium text-slate-800 dark:text-slate-100 truncate">
+                    {{ group.name }}
+                  </span>
+                  <span
+                    class="text-[10.5px] tabular-nums px-1.5 py-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 shrink-0"
+                  >
+                    {{ groupCountMap.get(group.id) || 0 }}
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    :disabled="index === 0 || savingGroupId === group.id"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-25 transition-colors cursor-pointer"
+                    title="上移"
+                    aria-label="上移分类"
+                    @click="moveGroup(index, -1)"
+                  >
+                    <ArrowUp class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="index === groups.length - 1 || savingGroupId === group.id"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-25 transition-colors cursor-pointer"
+                    title="下移"
+                    aria-label="下移分类"
+                    @click="moveGroup(index, 1)"
+                  >
+                    <ArrowDown class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer"
+                    title="重命名"
+                    aria-label="重命名分类"
+                    @click="startEditGroup(group)"
+                  >
+                    <Pencil class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-lg flex items-center justify-center transition-all cursor-pointer"
+                    :class="
+                      confirmingDeleteId === group.id
+                        ? 'h-7 px-2 bg-red-500 text-white text-[11px] font-medium hover:bg-red-600'
+                        : 'w-7 h-7 text-slate-400 hover:text-red-500 hover:bg-red-500/10'
+                    "
+                    :title="confirmingDeleteId === group.id ? '再次点击确认删除' : '删除分类'"
+                    aria-label="删除分类"
+                    @click="handleDeleteGroup(group)"
+                  >
+                    <span v-if="confirmingDeleteId === group.id">确认?</span>
+                    <Trash2 v-else class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <p
+            v-else
+            class="text-xs text-slate-400 dark:text-slate-500 text-center py-4 rounded-2xl bg-slate-100/60 dark:bg-white/[0.025] border border-dashed border-black/[0.07] dark:border-white/[0.08]"
+          >
+            暂无自定义分类
+          </p>
+        </section>
+
+        <!-- Section 3: JSON Backup & Restore -->
+        <section class="space-y-3 pb-2">
+          <h3 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+            数据备份与恢复
+          </h3>
+
+          <div
+            class="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] space-y-3"
+          >
+            <p class="text-[11.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              导出包含全部分类、服务卡片与站点配置的 JSON 文件；导入将在单个事务中原子恢复，异常自动回滚。
+            </p>
+
+            <input
+              ref="importInputRef"
+              type="file"
+              accept=".json,application/json"
+              class="hidden"
+              @change="handleImportFileChange"
+            />
+
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                :disabled="exporting"
+                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
+                @click="handleExportBackup"
+              >
+                <Loader2 v-if="exporting" class="w-3.5 h-3.5 animate-spin" />
+                <Download v-else class="w-3.5 h-3.5 text-blue-500" />
+                <span>导出 JSON</span>
+              </button>
+
+              <button
+                type="button"
+                :disabled="importing"
+                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
+                @click="importInputRef?.click()"
+              >
+                <Loader2 v-if="importing" class="w-3.5 h-3.5 animate-spin" />
+                <Upload v-else class="w-3.5 h-3.5 text-emerald-500" />
+                <span>导入 JSON</span>
+              </button>
+            </div>
+
+            <!-- Inline Import Confirmation Banner -->
+            <div
+              v-if="pendingImport"
+              class="p-3 rounded-xl bg-amber-500/[0.09] border border-amber-500/25 space-y-2.5"
+            >
+              <div class="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                即将用 <span class="font-mono font-medium">{{ pendingImport.fileName }}</span> 覆盖现有数据（含
+                <span class="font-semibold">{{ pendingImport.groupCount }}</span> 个分类、
+                <span class="font-semibold">{{ pendingImport.itemCount }}</span> 个服务）。
+              </div>
+              <div class="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  class="h-7 px-2.5 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  @click="pendingImport = null"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  :disabled="importing"
+                  class="h-7 px-3 rounded-lg text-[11px] font-medium bg-amber-500 text-white hover:bg-amber-600 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  @click="confirmImportBackup"
+                >
+                  <Loader2 v-if="importing" class="w-3 h-3 animate-spin" />
+                  <span>确认覆盖导入</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+</template>

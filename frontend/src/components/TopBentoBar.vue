@@ -9,6 +9,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Settings,
   Sun,
   X,
 } from 'lucide-vue-next'
@@ -28,6 +29,7 @@ const emit = defineEmits([
   'update:searchQuery',
   'submit-search',
   'toggle-theme',
+  'open-settings',
   'toggle-edit',
   'refresh-system',
 ])
@@ -138,10 +140,10 @@ onBeforeUnmount(() => {
   <header class="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
     <!-- Card 1: Brand Title + Minimal Digital Clock (+ Mobile Actions) -->
     <div
-      class="bento-surface rounded-2xl px-4 py-3 sm:py-0 sm:h-[84px] flex items-center justify-between sm:justify-center gap-3"
+      class="bento-surface rounded-2xl px-4 py-3.5 sm:py-3.5 sm:min-h-[92px] flex items-center justify-between sm:justify-center gap-3"
     >
-      <div class="flex flex-col items-start sm:items-center min-w-0">
-        <div class="flex items-center gap-1.5 mb-0.5 max-w-full">
+      <div class="flex flex-col items-start sm:items-center gap-1.5 min-w-0">
+        <div class="flex items-center gap-1.5 max-w-full leading-snug">
           <span
             class="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.7)] shrink-0"
             aria-hidden="true"
@@ -151,8 +153,8 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div class="flex items-baseline gap-0.5 tabular-nums leading-none">
-          <span class="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white">
+        <div class="flex items-baseline gap-0.5 tabular-nums leading-[1.1]">
+          <span class="text-[22px] sm:text-[23px] font-semibold tracking-tight text-slate-900 dark:text-white">
             {{ formattedHourMin }}
           </span>
           <span class="text-xs font-medium text-slate-400 dark:text-slate-500">
@@ -160,7 +162,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-1 leading-none">
+        <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
           {{ formattedDate }}
         </div>
       </div>
@@ -176,6 +178,15 @@ onBeforeUnmount(() => {
         >
           <Sun v-if="theme === 'dark'" class="w-4 h-4" />
           <Moon v-else class="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+          title="面板设置"
+          aria-label="打开面板设置"
+          @click="emit('open-settings')"
+        >
+          <Settings class="w-4 h-4" />
         </button>
         <button
           type="button"
@@ -198,10 +209,10 @@ onBeforeUnmount(() => {
 
     <!-- Card 2: Smart Search Box + Upgraded Status Capsule + Desktop Actions -->
     <div
-      class="bento-surface rounded-2xl px-3.5 py-3 sm:px-5 sm:py-0 sm:h-[84px] sm:col-span-2 md:col-span-3 lg:col-span-4 min-w-0 flex items-center gap-2.5 sm:gap-3.5"
+      class="bento-surface rounded-2xl px-3.5 py-3 sm:px-5 sm:py-3 sm:min-h-[92px] sm:col-span-2 md:col-span-3 lg:col-span-4 min-w-0 flex items-center justify-between gap-3 sm:gap-4"
     >
-      <!-- Center: Smart Search Box -->
-      <div class="relative flex-1 min-w-0 group/search">
+      <!-- Center: Smart Search Box (max-width constrained for visual balance) -->
+      <div class="relative flex-1 min-w-0 sm:max-w-[420px] group/search">
         <Search
           class="w-4 h-4 text-slate-400 dark:text-slate-500 group-focus-within/search:text-blue-500 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
         />
@@ -256,16 +267,16 @@ onBeforeUnmount(() => {
         >
           <!-- CPU -->
           <div
-            class="flex flex-col gap-1 min-w-[48px]"
+            class="flex flex-col gap-1 min-w-[48px] cursor-default"
             :title="
               systemStatus?.cpu_percent != null
-                ? `CPU 使用率 ${systemStatus.cpu_percent}%`
-                : 'CPU 使用率'
+                ? `CPU 占用率：${systemStatus.cpu_percent}%`
+                : 'CPU 占用率'
             "
           >
             <div class="flex items-center gap-1 leading-none">
               <Cpu class="w-3 h-3 shrink-0 transition-colors" :class="cpuTone.icon" />
-              <span class="text-[11.5px] font-medium">
+              <span class="text-[11.5px] font-medium whitespace-nowrap">
                 {{ systemStatus?.cpu_percent != null ? `${systemStatus.cpu_percent}%` : '--' }}
               </span>
             </div>
@@ -282,16 +293,16 @@ onBeforeUnmount(() => {
 
           <!-- Memory -->
           <div
-            class="flex flex-col gap-1 min-w-[48px]"
+            class="flex flex-col gap-1 min-w-[48px] cursor-default"
             :title="
               systemStatus?.memory_percent != null
-                ? `内存使用率 ${systemStatus.memory_percent}%`
-                : '内存使用率'
+                ? `内存占用率：${systemStatus.memory_percent}%`
+                : '内存占用率'
             "
           >
             <div class="flex items-center gap-1 leading-none">
               <MemoryStick class="w-3 h-3 shrink-0 transition-colors" :class="memTone.icon" />
-              <span class="text-[11.5px] font-medium">
+              <span class="text-[11.5px] font-medium whitespace-nowrap">
                 {{ systemStatus?.memory_percent != null ? `${systemStatus.memory_percent}%` : '--' }}
               </span>
             </div>
@@ -308,19 +319,19 @@ onBeforeUnmount(() => {
 
           <!-- Disk -->
           <div
-            class="flex flex-col gap-1 min-w-[54px]"
+            class="flex flex-col gap-1 min-w-[66px] cursor-default"
             :title="
               systemStatus?.disk_free_gb != null
-                ? `监控磁盘剩余 ${systemStatus.disk_free_gb}G${
+                ? `磁盘剩余空间：${systemStatus.disk_free_gb}G${
                     systemStatus?.disk_percent != null ? `（已用 ${systemStatus.disk_percent}%）` : ''
                   }`
-                : '监控磁盘剩余空间'
+                : '磁盘剩余空间'
             "
           >
             <div class="flex items-center gap-1 leading-none">
               <HardDrive class="w-3 h-3 shrink-0 transition-colors" :class="diskTone.icon" />
-              <span class="text-[11.5px] font-medium">
-                {{ systemStatus?.disk_free_gb != null ? `${systemStatus.disk_free_gb}G` : '--' }}
+              <span class="text-[11.5px] font-medium whitespace-nowrap">
+                {{ systemStatus?.disk_free_gb != null ? `余 ${systemStatus.disk_free_gb}G` : '--' }}
               </span>
             </div>
             <div class="w-full h-[3px] rounded-full bg-black/[0.07] dark:bg-white/[0.09] overflow-hidden">
@@ -346,19 +357,30 @@ onBeforeUnmount(() => {
         <!-- Theme Toggle -->
         <button
           type="button"
-          class="w-10 h-10 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] hover:bg-slate-200/70 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer bento-focus"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] hover:bg-slate-200/70 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer bento-focus"
           :title="theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
           aria-label="切换深浅色主题"
           @click="emit('toggle-theme')"
         >
-          <Sun v-if="theme === 'dark'" class="w-[17px] h-[17px]" />
-          <Moon v-else class="w-[17px] h-[17px]" />
+          <Sun v-if="theme === 'dark'" class="w-4 h-4" />
+          <Moon v-else class="w-4 h-4" />
+        </button>
+
+        <!-- Settings Drawer Trigger -->
+        <button
+          type="button"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] hover:bg-slate-200/70 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer bento-focus"
+          title="面板设置"
+          aria-label="打开面板设置"
+          @click="emit('open-settings')"
+        >
+          <Settings class="w-4 h-4" />
         </button>
 
         <!-- Edit Mode Toggle -->
         <button
           type="button"
-          class="h-10 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer bento-focus"
+          class="h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer bento-focus"
           :class="
             editMode
               ? 'bg-blue-500 border-blue-400/50 text-white shadow-[0_4px_14px_-4px_rgba(59,130,246,0.65)] hover:bg-blue-600'

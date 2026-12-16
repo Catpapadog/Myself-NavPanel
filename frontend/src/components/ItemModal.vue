@@ -310,10 +310,10 @@ async function handleSubmit() {
     @pointerup="handlePointerUp"
   >
     <div
-      class="w-[min(540px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl bg-white dark:bg-[#16161A] border border-black/[0.08] dark:border-white/[0.10] shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
+      class="w-[min(540px,calc(100vw-2rem))] max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#16161A] border border-black/[0.08] dark:border-white/[0.10] shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
     >
       <!-- Header -->
-      <div class="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.07]">
+      <div class="shrink-0 flex items-center justify-between px-5 py-3 border-b border-black/[0.06] dark:border-white/[0.07]">
         <div>
           <h1 id="item-modal-title" class="text-[15px] font-semibold leading-tight">
             {{ isEditing ? '编辑服务卡片' : '添加服务卡片' }}
@@ -332,20 +332,21 @@ async function handleSubmit() {
         </button>
       </div>
 
-      <!-- Body -->
-      <form class="flex-1 overflow-y-auto px-5 py-4 space-y-4" @submit.prevent="handleSubmit">
+      <!-- Form Shell with Scrollable Body + Always-Visible Pinned Footer -->
+      <form class="flex-1 min-h-0 flex flex-col overflow-hidden" @submit.prevent="handleSubmit">
+        <div class="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-3">
         <div
           v-if="errorMsg"
-          class="px-3.5 py-2.5 rounded-xl text-xs bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+          class="px-3.5 py-2 rounded-xl text-xs bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
         >
           {{ errorMsg }}
         </div>
 
         <!-- Live Bento Card Preview Stage -->
         <div
-          class="rounded-2xl p-3.5 bg-[#F4F5F7] dark:bg-[#0B0B0D] border border-black/[0.05] dark:border-white/[0.06]"
+          class="rounded-2xl p-2.5 bg-[#F4F5F7] dark:bg-[#0B0B0D] border border-black/[0.05] dark:border-white/[0.06]"
         >
-          <div class="flex items-center justify-between mb-2.5 px-0.5">
+          <div class="flex items-center justify-between mb-1.5 px-0.5">
             <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               卡片实时预览
             </span>
@@ -368,9 +369,9 @@ async function handleSubmit() {
         </div>
 
         <!-- Title & Subtitle -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label for="item-title" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <label for="item-title" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               服务名称 *
             </label>
             <input
@@ -384,7 +385,7 @@ async function handleSubmit() {
             />
           </div>
           <div>
-            <label for="item-subtitle" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <label for="item-subtitle" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               副标题
             </label>
             <input
@@ -399,7 +400,7 @@ async function handleSubmit() {
 
         <!-- URL with LAN IP Hint -->
         <div>
-          <label for="item-url" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+          <label for="item-url" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
             访问地址 *
           </label>
           <input
@@ -411,15 +412,15 @@ async function handleSubmit() {
             placeholder="http://192.168.1.10:8096"
             class="w-full h-9 px-3 rounded-xl text-sm font-mono bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
           />
-          <p class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
             建议填写 NAS 局域网 IP（如 <code class="font-mono text-slate-700 dark:text-slate-300">http://192.168.1.10:8096</code>），请勿填写 <code class="font-mono">localhost</code>，避免 Docker 容器探活指向自身。
           </p>
         </div>
 
         <!-- Group & Card Size -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label for="item-group" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <label for="item-group" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               所属分类
             </label>
             <select
@@ -434,7 +435,7 @@ async function handleSubmit() {
             </select>
           </div>
           <div>
-            <span class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <span class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
               卡片尺寸
             </span>
             <div class="grid grid-cols-4 gap-1.5">
@@ -458,7 +459,7 @@ async function handleSubmit() {
         </div>
 
         <!-- Icon Mode Switcher -->
-        <div class="space-y-3 pt-1">
+        <div class="space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
               图标设置
@@ -492,13 +493,13 @@ async function handleSubmit() {
           </div>
 
           <!-- Lucide Icon Picker -->
-          <div v-if="form.icon_type === 'lucide'" class="space-y-3">
-            <div class="grid grid-cols-8 gap-1.5 p-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]">
+          <div v-if="form.icon_type === 'lucide'" class="space-y-2.5">
+            <div class="grid grid-cols-8 gap-1 p-2 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]">
               <button
                 v-for="ic in ICON_LIST"
                 :key="ic.key"
                 type="button"
-                class="h-9 rounded-lg flex items-center justify-center transition-all cursor-pointer"
+                class="h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer"
                 :class="
                   form.lucide_icon === ic.key
                     ? 'text-white shadow-sm'
@@ -547,10 +548,10 @@ async function handleSubmit() {
           <!-- Local Upload / Favicon Fetch -->
           <div
             v-else
-            class="flex items-center gap-3 p-3 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]"
+            class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]"
           >
             <div
-              class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.08] overflow-hidden"
+              class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.08] overflow-hidden"
             >
               <img
                 v-if="form.local_icon"
@@ -595,9 +596,9 @@ async function handleSubmit() {
         </div>
 
         <!-- Refined Accessible Toggle Switches -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label
-            class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
+            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
           >
             <span class="text-xs font-medium text-slate-700 dark:text-slate-200">
               按需探测在线状态
@@ -620,7 +621,7 @@ async function handleSubmit() {
           </label>
 
           <label
-            class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
+            class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
           >
             <span class="text-xs font-medium text-slate-700 dark:text-slate-200">
               新标签页打开
@@ -642,9 +643,10 @@ async function handleSubmit() {
             </span>
           </label>
         </div>
+        </div>
 
-        <!-- Footer -->
-        <div class="flex items-center justify-end gap-2 pt-3 border-t border-black/[0.06] dark:border-white/[0.07]">
+        <!-- Pinned Footer -->
+        <div class="shrink-0 flex items-center justify-end gap-2 px-5 py-3 border-t border-black/[0.06] dark:border-white/[0.07] bg-white dark:bg-[#16161A]">
           <button
             type="button"
             class="h-9 px-4 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
