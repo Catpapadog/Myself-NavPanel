@@ -1,0 +1,33 @@
+# Python
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+.vite/
+
+# Runtime data & uploads
+data/
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment & OS
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/

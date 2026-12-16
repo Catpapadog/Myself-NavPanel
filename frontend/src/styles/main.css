@@ -1,0 +1,207 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bento-bg: #F4F5F7;
+    --bento-card: #FFFFFF;
+    --bento-scrollbar-thumb: rgba(15, 23, 42, 0.14);
+    --bento-scrollbar-thumb-hover: rgba(15, 23, 42, 0.26);
+    color-scheme: light;
+    accent-color: #3B82F6;
+  }
+
+  html.dark {
+    --bento-bg: #0B0B0D;
+    --bento-card: #16161A;
+    --bento-scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --bento-scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+    color-scheme: dark;
+    accent-color: #60A5FA;
+  }
+
+  body {
+    @apply bg-[#F4F5F7] text-slate-900 dark:bg-[#0B0B0D] dark:text-slate-100;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    scrollbar-color: var(--bento-scrollbar-thumb) transparent;
+  }
+
+  /* Prevent scroll chaining under native modal dialogs */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Subtle Apple-inspired atmospheric backdrop */
+.bento-ambient-bg {
+  background:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(59, 130, 246, 0.065), transparent 65%),
+    radial-gradient(ellipse 50% 35% at 88% 8%, rgba(99, 102, 241, 0.045), transparent 60%);
+}
+
+html.dark .bento-ambient-bg {
+  background:
+    radial-gradient(ellipse 80% 48% at 50% -12%, rgba(59, 130, 246, 0.09), transparent 64%),
+    radial-gradient(ellipse 46% 32% at 86% 6%, rgba(139, 92, 246, 0.06), transparent 58%);
+}
+
+/* Bento card surface tokens with crisp 1px inner highlight */
+.bento-surface {
+  @apply bg-white dark:bg-[#16161A] border border-black/[0.06] dark:border-white/[0.075];
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.035),
+    0 4px 12px -6px rgba(15, 23, 42, 0.04);
+}
+
+html.dark .bento-surface {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.045),
+    0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.bento-card-interactive {
+  @apply transition-[transform,box-shadow,border-color,background-color] duration-200 ease-out;
+}
+
+.bento-card-interactive:hover {
+  @apply border-black/[0.11] dark:border-white/[0.15];
+  box-shadow:
+    0 10px 26px -10px rgba(15, 23, 42, 0.11),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
+}
+
+html.dark .bento-card-interactive:hover {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+    0 12px 30px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bento-card-interactive:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* Accessible focus-visible ring utility */
+.bento-focus {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F4F5F7] dark:focus-visible:ring-offset-[#0B0B0D];
+}
+
+/* Native top-layer modal dialog with @starting-style & exit fallback */
+dialog.bento-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.bento-dialog {
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+dialog.bento-dialog[open]:not([data-closing]) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.bento-dialog[open]:not([data-closing]) {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@starting-style {
+  dialog.bento-dialog[open]:not([data-closing]) {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.bento-dialog[open]:not([data-closing]) {
+      transform: translateY(8px) scale(0.97);
+    }
+  }
+}
+
+dialog.bento-dialog::backdrop {
+  background: rgba(9, 9, 11, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.bento-dialog[open]:not([data-closing])::backdrop {
+  background: rgba(9, 9, 11, 0.56);
+  backdrop-filter: blur(6px);
+}
+
+@starting-style {
+  dialog.bento-dialog[open]:not([data-closing])::backdrop {
+    background: rgba(9, 9, 11, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.bento-dialog,
+  dialog.bento-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
+/* SortableJS drag feedback */
+.sortable-ghost {
+  opacity: 0.32;
+}
+
+.sortable-chosen {
+  @apply ring-2 ring-blue-500/45 rounded-2xl;
+}
+
+/* Hide scrollbar for category pill bar while keeping scrollability */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Legacy WebKit scrollbar fallback when standard scrollbar-color is unsupported */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--bento-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--bento-scrollbar-thumb-hover);
+  }
+}

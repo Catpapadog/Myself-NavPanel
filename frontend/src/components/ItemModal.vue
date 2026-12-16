@@ -1,0 +1,665 @@
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+import { Download, Loader2, Upload, X } from 'lucide-vue-next'
+import { api } from '../api'
+import { ICON_LIST, ICON_MAP, PRESET_COLORS, getLucideIcon } from '../utils/icons'
+import ServiceCard from './ServiceCard.vue'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  item: { default: null },
+  groups: { type: Array, default: () => [] },
+  defaultGroupId: { default: undefined },
+})
+
+const emit = defineEmits(['close', 'saved'])
+
+const dialogRef = ref(null)
+const fileInputRef = ref(null)
+const saving = ref(false)
+const fetchingIcon = ref(false)
+const uploadingIcon = ref(false)
+const errorMsg = ref('')
+let pressedOutside = false
+
+const form = reactive({
+  title: '',
+  subtitle: '',
+  url: '',
+  group_id: null,
+  icon_type: 'lucide',
+  lucide_icon: 'Server',
+  local_icon: '',
+  icon_color: '#3B82F6',
+  size: '1x1',
+  check_status: 1,
+  open_in_new_tab: 1,
+})
+
+const isEditing = computed(() => Boolean(props.item?.id))
+const PreviewIcon = computed(() => getLucideIcon(form.lucide_icon))
+
+const previewItem = computed(() => ({
+  id: props.item?.id || 0,
+  title: form.title.trim() || '服务名称预览',
+  subtitle: form.subtitle.trim() || '副标题说明示例',
+  url: normalizeUrlInput(form.url) || 'http://192.168.1.10:8096',
+  icon_type: form.icon_type,
+  icon_value:
+    form.icon_type === 'local'
+      ? form.local_icon.trim()
+      : form.lucide_icon || 'Server',
+  icon_color: form.icon_color || '#3B82F6',
+  size: form.size,
+  check_status: form.check_status ? 1 : 0,
+  open_in_new_tab: form.open_in_new_tab ? 1 : 0,
+}))
+
+// Feature detection for top-layer exit animation fallback (Firefox / Safari)
+let supportsDisplayTransition
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false
+  }
+  const probe = document.createElement('div')
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
+  document.body.appendChild(probe)
+  getComputedStyle(probe).display
+  probe.style.display = 'none'
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block'
+  probe.remove()
+  return supportsDisplayTransition
+}
+
+function supportsTopLayerExit() {
+  return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay()
+}
+
+async function closeTopLayer(element) {
+  if (!element || !element.open) return
+  if (!supportsTopLayerExit()) {
+    if (element.hasAttribute('data-closing')) return
+    element.setAttribute('data-closing', '')
+    const animations = element.getAnimations({ subtree: true })
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 350)),
+      ])
+    }
+    if (!element.hasAttribute('data-closing')) return
+    element.removeAttribute('data-closing')
+  }
+  if (element.open) element.close()
+}
+
+function requestClose() {
+  closeTopLayer(dialogRef.value)
+}
+
+function handleNativeCancel(e) {
+  if (!supportsTopLayerExit()) {
+    e.preventDefault()
+    closeTopLayer(dialogRef.value)
+  }
+}
+
+function normalizeUrlInput(raw) {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return ''
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    return `http://${trimmed}`
+  }
+  return trimmed
+}
+
+function isValidHttpUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+function resetForm() {
+  errorMsg.value = ''
+  if (props.item) {
+    const isLocal = props.item.icon_type === 'local'
+    const rawVal = props.item.icon_value || ''
+    form.title = props.item.title || ''
+    form.subtitle = props.item.subtitle || ''
+    form.url = props.item.url || ''
+    form.group_id = props.item.group_id ?? null
+    form.icon_type = isLocal ? 'local' : 'lucide'
+    form.lucide_icon = !isLocal && ICON_MAP[rawVal] ? rawVal : 'Globe'
+    form.local_icon = isLocal ? rawVal : ''
+    form.icon_color = props.item.icon_color || '#3B82F6'
+    form.size = props.item.size || '1x1'
+    form.check_status = props.item.check_status ?? 1
+    form.open_in_new_tab = props.item.open_in_new_tab ?? 1
+  } else {
+    form.title = ''
+    form.subtitle = ''
+    form.url = ''
+    form.group_id =
+      props.defaultGroupId !== undefined
+        ? props.defaultGroupId
+        : (props.groups[0]?.id ?? null)
+    form.icon_type = 'lucide'
+    form.lucide_icon = 'Server'
+    form.local_icon = ''
+    form.icon_color = '#3B82F6'
+    form.size = '1x1'
+    form.check_status = 1
+    form.open_in_new_tab = 1
+  }
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    const dialog = dialogRef.value
+    if (!dialog) return
+    if (isOpen) {
+      dialog.removeAttribute('data-closing')
+      resetForm()
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
+      closeTopLayer(dialog)
+    }
+  }
+)
+
+function isOutsideDialog(e, dialog) {
+  if (!dialog || e.target !== dialog) return false
+  const r = dialog.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+
+function handlePointerDown(e) {
+  if ('closedBy' in HTMLDialogElement.prototype) return
+  pressedOutside = isOutsideDialog(e, dialogRef.value)
+}
+
+function handlePointerUp(e) {
+  if ('closedBy' in HTMLDialogElement.prototype) return
+  if (pressedOutside && isOutsideDialog(e, dialogRef.value)) {
+    requestClose()
+  }
+  pressedOutside = false
+}
+
+function handleNativeClose() {
+  dialogRef.value?.removeAttribute('data-closing')
+  if (props.open) emit('close')
+}
+
+async function handleFetchIcon() {
+  errorMsg.value = ''
+  const normalizedUrl = normalizeUrlInput(form.url)
+  if (!normalizedUrl || !isValidHttpUrl(normalizedUrl)) {
+    errorMsg.value = '请先填写有效的 http/https 服务地址再抓取图标'
+    return
+  }
+  form.url = normalizedUrl
+  fetchingIcon.value = true
+  try {
+    const res = await api.fetchIcon(normalizedUrl)
+    form.icon_type = 'local'
+    form.local_icon = res.icon_url
+  } catch (err) {
+    errorMsg.value = err.message || '自动抓取图标失败，请尝试手动上传'
+  } finally {
+    fetchingIcon.value = false
+  }
+}
+
+async function handleFileChange(e) {
+  const file = e.target.files?.[0]
+  if (!file) return
+  errorMsg.value = ''
+  uploadingIcon.value = true
+  try {
+    const res = await api.uploadIcon(file)
+    form.icon_type = 'local'
+    form.local_icon = res.icon_url
+  } catch (err) {
+    errorMsg.value = err.message || '图标上传失败'
+  } finally {
+    uploadingIcon.value = false
+    if (fileInputRef.value) fileInputRef.value.value = ''
+  }
+}
+
+async function handleSubmit() {
+  errorMsg.value = ''
+  if (!form.title.trim()) {
+    errorMsg.value = '请填写服务名称'
+    return
+  }
+
+  const normalizedUrl = normalizeUrlInput(form.url)
+  if (!normalizedUrl || !isValidHttpUrl(normalizedUrl)) {
+    errorMsg.value = '请填写有效的 http/https 服务地址'
+    return
+  }
+  form.url = normalizedUrl
+
+  if (form.icon_type === 'local' && !form.local_icon.trim()) {
+    errorMsg.value = '请先上传本地图标、抓取 Favicon，或切换为内置图标'
+    return
+  }
+
+  const resolvedIconValue =
+    form.icon_type === 'local'
+      ? form.local_icon.trim()
+      : form.lucide_icon || 'Globe'
+
+  saving.value = true
+  const payload = {
+    title: form.title.trim(),
+    subtitle: form.subtitle.trim(),
+    url: normalizedUrl,
+    group_id: form.group_id === '' ? null : form.group_id,
+    icon_type: form.icon_type,
+    icon_value: resolvedIconValue,
+    icon_color: form.icon_color || '#3B82F6',
+    size: form.size,
+    check_status: form.check_status ? 1 : 0,
+    open_in_new_tab: form.open_in_new_tab ? 1 : 0,
+  }
+
+  try {
+    if (isEditing.value) {
+      await api.updateItem(props.item.id, payload)
+    } else {
+      await api.createItem(payload)
+    }
+    emit('saved')
+    requestClose()
+  } catch (err) {
+    errorMsg.value = err.message || '保存失败'
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialogRef"
+    class="bento-dialog"
+    closedby="any"
+    aria-labelledby="item-modal-title"
+    @cancel="handleNativeCancel"
+    @close="handleNativeClose"
+    @pointerdown="handlePointerDown"
+    @pointerup="handlePointerUp"
+  >
+    <div
+      class="w-[min(540px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl bg-white dark:bg-[#16161A] border border-black/[0.08] dark:border-white/[0.10] shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
+    >
+      <!-- Header -->
+      <div class="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.07]">
+        <div>
+          <h1 id="item-modal-title" class="text-[15px] font-semibold leading-tight">
+            {{ isEditing ? '编辑服务卡片' : '添加服务卡片' }}
+          </h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            配置局域网服务入口与 Bento 视觉样式
+          </p>
+        </div>
+        <button
+          type="button"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+          aria-label="关闭弹窗"
+          @click="requestClose"
+        >
+          <X class="w-4 h-4" />
+        </button>
+      </div>
+
+      <!-- Body -->
+      <form class="flex-1 overflow-y-auto px-5 py-4 space-y-4" @submit.prevent="handleSubmit">
+        <div
+          v-if="errorMsg"
+          class="px-3.5 py-2.5 rounded-xl text-xs bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+        >
+          {{ errorMsg }}
+        </div>
+
+        <!-- Live Bento Card Preview Stage -->
+        <div
+          class="rounded-2xl p-3.5 bg-[#F4F5F7] dark:bg-[#0B0B0D] border border-black/[0.05] dark:border-white/[0.06]"
+        >
+          <div class="flex items-center justify-between mb-2.5 px-0.5">
+            <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              卡片实时预览
+            </span>
+            <span class="text-[10.5px] font-mono text-slate-400 dark:text-slate-500">
+              {{ form.size === '2x1' ? '2 × 1 宽卡' : '1 × 1 标准' }}
+            </span>
+          </div>
+          <div class="flex justify-center">
+            <div
+              class="h-[88px] transition-all duration-200"
+              :class="form.size === '2x1' ? 'w-full max-w-[440px]' : 'w-[224px]'"
+            >
+              <ServiceCard
+                :item="previewItem"
+                :online="form.check_status ? true : null"
+                preview
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Title & Subtitle -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="item-title" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              服务名称 *
+            </label>
+            <input
+              id="item-title"
+              v-model="form.title"
+              type="text"
+              required
+              autofocus
+              placeholder="如 Jellyfin"
+              class="w-full h-9 px-3 rounded-xl text-sm bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+            />
+          </div>
+          <div>
+            <label for="item-subtitle" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              副标题
+            </label>
+            <input
+              id="item-subtitle"
+              v-model="form.subtitle"
+              type="text"
+              placeholder="如 家庭影院媒体库"
+              class="w-full h-9 px-3 rounded-xl text-sm bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+            />
+          </div>
+        </div>
+
+        <!-- URL with LAN IP Hint -->
+        <div>
+          <label for="item-url" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            访问地址 *
+          </label>
+          <input
+            id="item-url"
+            v-model="form.url"
+            type="text"
+            inputmode="url"
+            required
+            placeholder="http://192.168.1.10:8096"
+            class="w-full h-9 px-3 rounded-xl text-sm font-mono bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+          />
+          <p class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            建议填写 NAS 局域网 IP（如 <code class="font-mono text-slate-700 dark:text-slate-300">http://192.168.1.10:8096</code>），请勿填写 <code class="font-mono">localhost</code>，避免 Docker 容器探活指向自身。
+          </p>
+        </div>
+
+        <!-- Group & Card Size -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="item-group" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              所属分类
+            </label>
+            <select
+              id="item-group"
+              v-model="form.group_id"
+              class="w-full h-9 px-3 rounded-xl text-sm bg-slate-100/80 dark:bg-[#1E1E24] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all cursor-pointer"
+            >
+              <option :value="null">未分组</option>
+              <option v-for="g in groups" :key="g.id" :value="g.id">
+                {{ g.name }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <span class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              卡片尺寸
+            </span>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="h-9 rounded-xl text-xs font-medium border transition-all cursor-pointer bento-focus"
+                :class="
+                  form.size === '1x1'
+                    ? 'bg-blue-500/[0.12] border-blue-500 text-blue-600 dark:text-blue-400'
+                    : 'bg-slate-100/70 dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.07]'
+                "
+                @click="form.size = '1x1'"
+              >
+                1 × 1 标准
+              </button>
+              <button
+                type="button"
+                class="h-9 rounded-xl text-xs font-medium border transition-all cursor-pointer bento-focus"
+                :class="
+                  form.size === '2x1'
+                    ? 'bg-blue-500/[0.12] border-blue-500 text-blue-600 dark:text-blue-400'
+                    : 'bg-slate-100/70 dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.07]'
+                "
+                @click="form.size = '2x1'"
+              >
+                2 × 1 宽卡
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Icon Mode Switcher -->
+        <div class="space-y-3 pt-1">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-600 dark:text-slate-300">
+              图标设置
+            </span>
+            <div class="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.05] text-xs">
+              <button
+                type="button"
+                class="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                :class="
+                  form.icon_type === 'lucide'
+                    ? 'bg-white dark:bg-[#24242C] text-slate-900 dark:text-white shadow-sm font-medium'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                "
+                @click="form.icon_type = 'lucide'"
+              >
+                内置图标
+              </button>
+              <button
+                type="button"
+                class="px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                :class="
+                  form.icon_type === 'local'
+                    ? 'bg-white dark:bg-[#24242C] text-slate-900 dark:text-white shadow-sm font-medium'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                "
+                @click="form.icon_type = 'local'"
+              >
+                上传 / 抓取
+              </button>
+            </div>
+          </div>
+
+          <!-- Lucide Icon Picker -->
+          <div v-if="form.icon_type === 'lucide'" class="space-y-3">
+            <div class="grid grid-cols-8 gap-1.5 p-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]">
+              <button
+                v-for="ic in ICON_LIST"
+                :key="ic.key"
+                type="button"
+                class="h-9 rounded-lg flex items-center justify-center transition-all cursor-pointer"
+                :class="
+                  form.lucide_icon === ic.key
+                    ? 'text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-black/[0.06] dark:hover:bg-white/10'
+                "
+                :style="
+                  form.lucide_icon === ic.key
+                    ? { backgroundColor: form.icon_color || '#3B82F6' }
+                    : undefined
+                "
+                :title="ic.label"
+                :aria-label="ic.label"
+                @click="form.lucide_icon = ic.key"
+              >
+                <component :is="ic.component" class="w-4 h-4" />
+              </button>
+            </div>
+
+            <!-- Theme Color Picker -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <button
+                  v-for="color in PRESET_COLORS"
+                  :key="color"
+                  type="button"
+                  class="w-6 h-6 rounded-full transition-all cursor-pointer"
+                  :class="
+                    form.icon_color === color
+                      ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-[#16161A] scale-110'
+                      : 'hover:scale-105 opacity-90 hover:opacity-100'
+                  "
+                  :style="{ backgroundColor: color }"
+                  :aria-label="`选择颜色 ${color}`"
+                  @click="form.icon_color = color"
+                />
+              </div>
+              <input
+                v-model="form.icon_color"
+                type="color"
+                aria-label="自定义图标颜色"
+                class="w-7 h-7 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
+              />
+            </div>
+          </div>
+
+          <!-- Local Upload / Favicon Fetch -->
+          <div
+            v-else
+            class="flex items-center gap-3 p-3 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06]"
+          >
+            <div
+              class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.08] overflow-hidden"
+            >
+              <img
+                v-if="form.local_icon"
+                :src="form.local_icon"
+                alt="图标预览"
+                class="w-full h-full p-1.5 object-contain"
+              />
+              <component v-else :is="PreviewIcon" class="w-5 h-5 text-slate-400" />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input
+                ref="fileInputRef"
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.svg,.ico"
+                class="hidden"
+                @change="handleFileChange"
+              />
+              <button
+                type="button"
+                class="h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-white/10 border border-black/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/15 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                :disabled="uploadingIcon"
+                @click="fileInputRef?.click()"
+              >
+                <Loader2 v-if="uploadingIcon" class="w-3.5 h-3.5 animate-spin" />
+                <Upload v-else class="w-3.5 h-3.5" />
+                <span>上传本地图标</span>
+              </button>
+
+              <button
+                type="button"
+                class="h-8 px-3 rounded-lg text-xs font-medium bg-blue-500/[0.12] text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                :disabled="fetchingIcon"
+                @click="handleFetchIcon"
+              >
+                <Loader2 v-if="fetchingIcon" class="w-3.5 h-3.5 animate-spin" />
+                <Download v-else class="w-3.5 h-3.5" />
+                <span>尝试抓取 Favicon</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Refined Accessible Toggle Switches -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <label
+            class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
+          >
+            <span class="text-xs font-medium text-slate-700 dark:text-slate-200">
+              按需探测在线状态
+            </span>
+            <span class="relative inline-flex items-center shrink-0">
+              <input
+                type="checkbox"
+                role="switch"
+                :checked="Boolean(form.check_status)"
+                class="sr-only peer"
+                @change="form.check_status = $event.target.checked ? 1 : 0"
+              />
+              <span
+                class="w-9 h-5 rounded-full bg-slate-300 dark:bg-white/15 peer-checked:bg-blue-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-[#16161A] transition-colors"
+              />
+              <span
+                class="pointer-events-none absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
+              />
+            </span>
+          </label>
+
+          <label
+            class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.035] border border-black/[0.04] dark:border-white/[0.06] cursor-pointer select-none"
+          >
+            <span class="text-xs font-medium text-slate-700 dark:text-slate-200">
+              新标签页打开
+            </span>
+            <span class="relative inline-flex items-center shrink-0">
+              <input
+                type="checkbox"
+                role="switch"
+                :checked="Boolean(form.open_in_new_tab)"
+                class="sr-only peer"
+                @change="form.open_in_new_tab = $event.target.checked ? 1 : 0"
+              />
+              <span
+                class="w-9 h-5 rounded-full bg-slate-300 dark:bg-white/15 peer-checked:bg-blue-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-[#16161A] transition-colors"
+              />
+              <span
+                class="pointer-events-none absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
+              />
+            </span>
+          </label>
+        </div>
+
+        <!-- Footer -->
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-black/[0.06] dark:border-white/[0.07]">
+          <button
+            type="button"
+            class="h-9 px-4 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+            @click="requestClose"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            :disabled="saving"
+            class="h-9 px-4 rounded-xl text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 shadow-sm disabled:opacity-60 inline-flex items-center gap-1.5 transition-colors cursor-pointer bento-focus"
+          >
+            <Loader2 v-if="saving" class="w-3.5 h-3.5 animate-spin" />
+            <span>{{ isEditing ? '保存修改' : '添加服务' }}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</template>

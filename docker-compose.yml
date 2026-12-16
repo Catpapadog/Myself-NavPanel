@@ -1,0 +1,16 @@
+services:
+  bento-nas:
+    build: .
+    container_name: bento-nas
+    restart: unless-stopped
+    ports:
+      - "8080:8000"
+    environment:
+      - DATA_DIR=/data
+      - MONITOR_DISK_PATH=/data
+      # 如需监控 NAS 主存储池，请将下方卷挂载取消注释并将 MONITOR_DISK_PATH 指向 /nas-storage
+      # - MONITOR_DISK_PATH=/nas-storage
+    volumes:
+      - ./data:/data
+      # 额外挂载 NAS 磁盘只读目录用于监控剩余空间示例：
+      # - /volume1:/nas-storage:ro

@@ -1,0 +1,10 @@
+.git
+.venv
+backend/.venv
+backend/data
+data
+frontend/node_modules
+frontend/dist
+**/__pycache__
+*.pyc
+bento-nas-spec.md.md
