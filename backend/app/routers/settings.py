@@ -57,7 +57,9 @@ async def export_backup():
         async with db.execute(
             """
             SELECT id, group_id, title, subtitle, url, icon_type, icon_value,
-                   icon_color, size, sort_order, check_status, open_in_new_tab
+                   icon_color, size, sort_order, check_status, open_in_new_tab,
+                   COALESCE(card_type, 'service') AS card_type,
+                   COALESCE(widget_config, '{}') AS widget_config
             FROM items ORDER BY sort_order ASC, id ASC
             """
         ) as cur:
@@ -100,8 +102,9 @@ async def import_backup(payload: BackupPayload):
                         """
                         INSERT INTO items (
                             id, group_id, title, subtitle, url, icon_type, icon_value,
-                            icon_color, size, sort_order, check_status, open_in_new_tab
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            icon_color, size, sort_order, check_status, open_in_new_tab,
+                            card_type, widget_config
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             item.id,
@@ -116,6 +119,8 @@ async def import_backup(payload: BackupPayload):
                             item.sort_order,
                             item.check_status,
                             item.open_in_new_tab,
+                            item.card_type,
+                            item.widget_config,
                         ),
                     )
                 else:
@@ -123,8 +128,9 @@ async def import_backup(payload: BackupPayload):
                         """
                         INSERT INTO items (
                             group_id, title, subtitle, url, icon_type, icon_value,
-                            icon_color, size, sort_order, check_status, open_in_new_tab
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            icon_color, size, sort_order, check_status, open_in_new_tab,
+                            card_type, widget_config
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             group_id,
@@ -138,6 +144,8 @@ async def import_backup(payload: BackupPayload):
                             item.sort_order,
                             item.check_status,
                             item.open_in_new_tab,
+                            item.card_type,
+                            item.widget_config,
                         ),
                     )
 

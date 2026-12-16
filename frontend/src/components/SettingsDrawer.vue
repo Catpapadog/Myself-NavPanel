@@ -37,7 +37,6 @@ const SEARCH_PRESETS = [
 const localSettings = reactive({
   site_title: 'BentoNAS',
   density: 'compact',
-  show_stats: true,
   search_engine: 'https://www.google.com/search?q=',
 })
 
@@ -135,7 +134,6 @@ function handleNativeClose() {
 function syncFromProps() {
   localSettings.site_title = props.settings.site_title || 'BentoNAS'
   localSettings.density = props.settings.density === 'comfortable' ? 'comfortable' : 'compact'
-  localSettings.show_stats = String(props.settings.show_stats) !== 'false'
   localSettings.search_engine =
     props.settings.search_engine || 'https://www.google.com/search?q='
 }
@@ -178,7 +176,7 @@ watch(
 async function patchSetting(payload, successMsg) {
   try {
     await api.updateSettings(payload)
-    emit('updated', { reloadMetrics: Object.prototype.hasOwnProperty.call(payload, 'show_stats') })
+    emit('updated', { reloadMetrics: false })
     if (successMsg) emit('notify', { text: successMsg, type: 'success' })
   } catch (err) {
     emit('notify', { text: err.message || '设置保存失败', type: 'error' })
@@ -192,11 +190,6 @@ async function handleSelectDensity(mode) {
     { density: mode },
     mode === 'compact' ? '已切换为紧凑布局' : '已切换为舒适布局'
   )
-}
-
-async function handleToggleShowStats(checked) {
-  localSettings.show_stats = checked
-  await patchSetting({ show_stats: checked ? 'true' : 'false' })
 }
 
 async function handleSaveGeneralSettings() {
@@ -485,35 +478,6 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-
-          <!-- Show Status Capsule Switch -->
-          <label
-            class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] cursor-pointer select-none"
-          >
-            <div>
-              <div class="text-xs font-medium text-slate-700 dark:text-slate-200">
-                顶栏 NAS 状态胶囊
-              </div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400">
-                展示 CPU、内存占用与磁盘剩余空间
-              </div>
-            </div>
-            <span class="relative inline-flex items-center shrink-0">
-              <input
-                type="checkbox"
-                role="switch"
-                :checked="localSettings.show_stats"
-                class="sr-only peer"
-                @change="handleToggleShowStats($event.target.checked)"
-              />
-              <span
-                class="w-9 h-5 rounded-full bg-slate-300 dark:bg-white/15 peer-checked:bg-blue-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-[#141418] transition-colors"
-              />
-              <span
-                class="pointer-events-none absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"
-              />
-            </span>
-          </label>
 
           <!-- Site Title & Search Engine Form -->
           <form

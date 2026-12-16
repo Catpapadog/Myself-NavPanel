@@ -9,20 +9,26 @@ from app.schemas import ItemCreate, ItemOut, ItemReorderEntry, ItemUpdate
 router = APIRouter(prefix="/api/items", tags=["items"])
 
 
+ITEM_SELECT_COLUMNS = (
+    "id, group_id, title, subtitle, url, icon_type, icon_value, "
+    "icon_color, size, sort_order, check_status, open_in_new_tab, "
+    "COALESCE(card_type, 'service') AS card_type, "
+    "COALESCE(widget_config, '{}') AS widget_config"
+)
+
+
 @router.get("", response_model=list[ItemOut])
 async def list_items(group_id: Optional[int] = Query(default=None)):
     async with get_db() as db:
         if group_id is not None:
             query = (
-                "SELECT id, group_id, title, subtitle, url, icon_type, icon_value, "
-                "icon_color, size, sort_order, check_status, open_in_new_tab "
+                f"SELECT {ITEM_SELECT_COLUMNS} "
                 "FROM items WHERE group_id = ? ORDER BY sort_order ASC, id ASC"
             )
             params = (group_id,)
         else:
             query = (
-                "SELECT id, group_id, title, subtitle, url, icon_type, icon_value, "
-                "icon_color, size, sort_order, check_status, open_in_new_tab "
+                f"SELECT {ITEM_SELECT_COLUMNS} "
                 "FROM items ORDER BY sort_order ASC, id ASC"
             )
             params = ()
@@ -65,8 +71,9 @@ async def create_item(payload: ItemCreate):
             """
             INSERT INTO items (
                 group_id, title, subtitle, url, icon_type, icon_value,
-                icon_color, size, sort_order, check_status, open_in_new_tab
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                icon_color, size, sort_order, check_status, open_in_new_tab,
+                card_type, widget_config
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.group_id,
@@ -80,6 +87,8 @@ async def create_item(payload: ItemCreate):
                 sort_order,
                 payload.check_status,
                 payload.open_in_new_tab,
+                payload.card_type,
+                payload.widget_config,
             ),
         )
         item_id = cur.lastrowid
@@ -87,11 +96,7 @@ async def create_item(payload: ItemCreate):
         invalidate_probe_cache()
 
         async with db.execute(
-            """
-            SELECT id, group_id, title, subtitle, url, icon_type, icon_value,
-                   icon_color, size, sort_order, check_status, open_in_new_tab
-            FROM items WHERE id = ?
-            """,
+            f"SELECT {ITEM_SELECT_COLUMNS} FROM items WHERE id = ?",
             (item_id,),
         ) as row_cur:
             return dict(await row_cur.fetchone())
@@ -120,11 +125,7 @@ async def reorder_items(entries: list[ItemReorderEntry]):
 async def update_item(item_id: int, payload: ItemUpdate):
     async with get_db() as db:
         async with db.execute(
-            """
-            SELECT id, group_id, title, subtitle, url, icon_type, icon_value,
-                   icon_color, size, sort_order, check_status, open_in_new_tab
-            FROM items WHERE id = ?
-            """,
+            f"SELECT {ITEM_SELECT_COLUMNS} FROM items WHERE id = ?",
             (item_id,),
         ) as cur:
             existing = await cur.fetchone()
@@ -149,13 +150,25 @@ async def update_item(item_id: int, payload: ItemUpdate):
 
         merged = dict(existing)
         merged.update(updates)
+        merged["card_type"] = merged.get("card_type") or "service"
+        merged["widget_config"] = (
+            merged.get("widget_config")
+            if merged.get("widget_config") is not None
+            else "{}"
+        )
+
+        if merged["card_type"] == "service":
+            if not (merged.get("url") or "").strip():
+                raise HTTPException(status_code=422, detail="服务卡片的访问地址不能为空")
+        else:
+            merged["check_status"] = 0
 
         await db.execute(
             """
             UPDATE items
             SET group_id = ?, title = ?, subtitle = ?, url = ?, icon_type = ?,
                 icon_value = ?, icon_color = ?, size = ?, sort_order = ?,
-                check_status = ?, open_in_new_tab = ?
+                check_status = ?, open_in_new_tab = ?, card_type = ?, widget_config = ?
             WHERE id = ?
             """,
             (
@@ -170,19 +183,17 @@ async def update_item(item_id: int, payload: ItemUpdate):
                 merged["sort_order"],
                 merged["check_status"],
                 merged["open_in_new_tab"],
+                merged["card_type"],
+                merged["widget_config"],
                 item_id,
             ),
         )
         await db.commit()
-        if "url" in updates or "check_status" in updates:
+        if "url" in updates or "check_status" in updates or "card_type" in updates:
             invalidate_probe_cache()
 
         async with db.execute(
-            """
-            SELECT id, group_id, title, subtitle, url, icon_type, icon_value,
-                   icon_color, size, sort_order, check_status, open_in_new_tab
-            FROM items WHERE id = ?
-            """,
+            f"SELECT {ITEM_SELECT_COLUMNS} FROM items WHERE id = ?",
             (item_id,),
         ) as cur:
             return dict(await cur.fetchone())

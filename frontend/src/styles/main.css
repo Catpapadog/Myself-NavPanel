@@ -244,6 +244,38 @@ dialog.bento-drawer[open]:not([data-closing])::backdrop {
   @apply ring-2 ring-blue-500/45 rounded-2xl;
 }
 
+/* Native <progress> styling for system widget metrics */
+progress.bento-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: 0 solid;
+  border-radius: 9999px;
+  overflow: clip;
+  background: var(--progress-bar-track, rgba(15, 23, 42, 0.08));
+}
+
+html.dark progress.bento-progress {
+  background: var(--progress-bar-track, rgba(255, 255, 255, 0.09));
+}
+
+progress.bento-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.bento-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill, #3B82F6);
+  border-radius: 9999px;
+  transition: inline-size 0.3s ease, background-color 0.25s ease;
+}
+
+progress.bento-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill, #3B82F6);
+  border-radius: 9999px;
+  transition: inline-size 0.3s ease, background-color 0.25s ease;
+}
+
 /* Hide scrollbar for category pill bar while keeping scrollability */
 .no-scrollbar {
   -ms-overflow-style: none;

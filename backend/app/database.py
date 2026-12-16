@@ -19,15 +19,16 @@ SEED_GROUPS = [
     ("系统工具", 2),
 ]
 
-# (group_index, title, subtitle, url, icon_type, icon_value, icon_color, size, sort_order, check_status, open_in_new_tab)
+# (group_index, title, subtitle, url, icon_type, icon_value, icon_color, size, sort_order, check_status, open_in_new_tab, card_type, widget_config)
 SEED_ITEMS = [
-    (0, "NAS 管理面板", "系统与存储总控", "http://192.168.1.10:5000", "lucide", "Server", "#3B82F6", "2x1", 0, 1, 1),
-    (0, "Portainer", "Docker 容器编排", "http://192.168.1.10:9000", "lucide", "Container", "#0EA5E9", "1x1", 1, 1, 1),
-    (0, "私有网盘", "文件浏览与同步", "http://192.168.1.10:5244", "lucide", "FolderOpen", "#10B981", "1x1", 2, 1, 1),
-    (1, "Jellyfin", "家庭影院媒体库", "http://192.168.1.10:8096", "lucide", "Film", "#8B5CF6", "2x1", 0, 1, 1),
-    (1, "Immich 相册", "照片与视频备份", "http://192.168.1.10:2283", "lucide", "Image", "#EC4899", "1x1", 1, 1, 1),
-    (2, "qBittorrent", "PT / BT 下载中心", "http://192.168.1.10:8080", "lucide", "Download", "#F59E0B", "1x1", 0, 1, 1),
-    (2, "AdGuard Home", "局域网 DNS 过滤", "http://192.168.1.10:3000", "lucide", "Shield", "#22C55E", "1x1", 1, 1, 1),
+    (0, "NAS 管理面板", "系统与存储总控", "http://192.168.1.10:5000", "lucide", "Server", "#3B82F6", "2x1", 0, 1, 1, "service", "{}"),
+    (0, "Portainer", "Docker 容器编排", "http://192.168.1.10:9000", "lucide", "Container", "#0EA5E9", "1x1", 1, 1, 1, "service", "{}"),
+    (0, "私有网盘", "文件浏览与同步", "http://192.168.1.10:5244", "lucide", "FolderOpen", "#10B981", "1x1", 2, 1, 1, "service", "{}"),
+    (0, "系统状态", "", "", "lucide", "Activity", "#3B82F6", "1x2", 3, 0, 0, "widget_stats", '{"refresh_interval": 10}'),
+    (1, "Jellyfin", "家庭影院媒体库", "http://192.168.1.10:8096", "lucide", "Film", "#8B5CF6", "2x1", 0, 1, 1, "service", "{}"),
+    (1, "Immich 相册", "照片与视频备份", "http://192.168.1.10:2283", "lucide", "Image", "#EC4899", "1x1", 1, 1, 1, "service", "{}"),
+    (2, "qBittorrent", "PT / BT 下载中心", "http://192.168.1.10:8080", "lucide", "Download", "#F59E0B", "1x1", 0, 1, 1, "service", "{}"),
+    (2, "AdGuard Home", "局域网 DNS 过滤", "http://192.168.1.10:3000", "lucide", "Shield", "#22C55E", "1x1", 1, 1, 1, "service", "{}"),
 ]
 
 
@@ -63,17 +64,31 @@ async def init_db() -> None:
                 group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
                 title TEXT NOT NULL,
                 subtitle TEXT DEFAULT '',
-                url TEXT NOT NULL,
+                url TEXT NOT NULL DEFAULT '',
                 icon_type TEXT DEFAULT 'lucide',
                 icon_value TEXT DEFAULT 'Globe',
                 icon_color TEXT DEFAULT '#3B82F6',
                 size TEXT DEFAULT '1x1',
                 sort_order INTEGER DEFAULT 0,
                 check_status INTEGER DEFAULT 1,
-                open_in_new_tab INTEGER DEFAULT 1
+                open_in_new_tab INTEGER DEFAULT 1,
+                card_type TEXT DEFAULT 'service',
+                widget_config TEXT DEFAULT '{}'
             )
             """
         )
+
+        # Incremental schema migration for existing nav.db
+        async with db.execute("PRAGMA table_info(items)") as cursor:
+            item_columns = {row["name"] for row in await cursor.fetchall()}
+        if "card_type" not in item_columns:
+            await db.execute(
+                "ALTER TABLE items ADD COLUMN card_type TEXT DEFAULT 'service'"
+            )
+        if "widget_config" not in item_columns:
+            await db.execute(
+                "ALTER TABLE items ADD COLUMN widget_config TEXT DEFAULT '{}'"
+            )
         await db.execute(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -117,13 +132,16 @@ async def init_db() -> None:
                 sort_order,
                 check_status,
                 open_in_new_tab,
+                card_type,
+                widget_config,
             ) in SEED_ITEMS:
                 await db.execute(
                     """
                     INSERT INTO items (
                         group_id, title, subtitle, url, icon_type, icon_value,
-                        icon_color, size, sort_order, check_status, open_in_new_tab
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        icon_color, size, sort_order, check_status, open_in_new_tab,
+                        card_type, widget_config
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         group_ids[group_idx],
@@ -137,6 +155,8 @@ async def init_db() -> None:
                         sort_order,
                         check_status,
                         open_in_new_tab,
+                        card_type,
+                        widget_config,
                     ),
                 )
 

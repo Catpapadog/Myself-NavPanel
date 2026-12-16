@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Info, LayoutGrid, Plus, SearchX } from 'luci
 import { api } from './api'
 import TopBentoBar from './components/TopBentoBar.vue'
 import ServiceCard from './components/ServiceCard.vue'
+import WidgetStatsCard from './components/WidgetStatsCard.vue'
 import ItemModal from './components/ItemModal.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 
@@ -14,13 +15,10 @@ const settings = ref({
   site_title: 'BentoNAS',
   theme: 'dark',
   density: 'compact',
-  show_stats: 'true',
   search_engine: 'https://www.google.com/search?q=',
 })
 
-const systemStatus = ref(null)
 const probeMap = ref({})
-const refreshing = ref(false)
 const loading = ref(true)
 
 const activeGroupId = ref('all')
@@ -52,7 +50,6 @@ function applyTheme(theme) {
 }
 
 const isCompact = computed(() => settings.value.density !== 'comfortable')
-const showStats = computed(() => String(settings.value.show_stats) !== 'false')
 
 const normalizedQuery = computed(() => searchQuery.value.trim().toLowerCase())
 
@@ -133,11 +130,14 @@ const groupedSections = computed(() => {
   return sections
 })
 
-// First visible matched card for Smart Enter highlight & direct launch
+// First visible matched service card (with non-empty URL) for Smart Enter highlight & direct launch
 const topMatchItem = computed(() => {
   if (!normalizedQuery.value) return null
   for (const section of groupedSections.value) {
-    if (section.items.length > 0) return section.items[0]
+    const match = section.items.find(
+      (item) => (item.card_type || 'service') === 'service' && Boolean((item.url || '').trim())
+    )
+    if (match) return match
   }
   return null
 })
@@ -246,21 +246,11 @@ async function loadCoreData() {
 }
 
 async function loadSystemMetrics(forceProbe = false) {
-  refreshing.value = true
   try {
-    const tasks = [api.probeServices(forceProbe)]
-    if (showStats.value) {
-      tasks.push(api.getSystemStatus())
-    }
-    const [probeRes, statusRes] = await Promise.all(tasks)
+    const probeRes = await api.probeServices(forceProbe)
     probeMap.value = probeRes || {}
-    if (statusRes !== undefined) {
-      systemStatus.value = statusRes
-    }
   } catch {
     // Silent failure for optional telemetry
-  } finally {
-    refreshing.value = false
   }
 }
 
@@ -268,7 +258,12 @@ function handleSmartSearch({ forceWeb }) {
   const q = searchQuery.value.trim()
   if (!q) return
 
-  if (!forceWeb && topMatchItem.value) {
+  if (
+    !forceWeb &&
+    topMatchItem.value &&
+    (topMatchItem.value.card_type || 'service') === 'service' &&
+    Boolean((topMatchItem.value.url || '').trim())
+  ) {
     const target = topMatchItem.value
     if (target.open_in_new_tab) {
       window.open(target.url, '_blank', 'noopener,noreferrer')
@@ -309,6 +304,7 @@ function openEditModal(item) {
 const CARD_SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
 
 async function handleToggleSize(item) {
+  if ((item.card_type || 'service') !== 'service') return
   const currentIdx = CARD_SIZE_ORDER.indexOf(item.size)
   const nextSize = CARD_SIZE_ORDER[(currentIdx + 1) % CARD_SIZE_ORDER.length]
   try {
@@ -332,7 +328,7 @@ async function handleDeleteItem(item) {
 async function handleItemSaved() {
   await loadCoreData()
   loadSystemMetrics(true)
-  showToast(editingItem.value ? '服务卡片已更新' : '已添加新服务卡片', 'success')
+  showToast(editingItem.value ? '卡片已更新' : '已添加新卡片', 'success')
 }
 
 async function handleSettingsUpdated({ reloadMetrics = false } = {}) {
@@ -366,14 +362,10 @@ onBeforeUnmount(() => {
         :has-local-match="Boolean(topMatchItem)"
         :theme="settings.theme"
         :edit-mode="editMode"
-        :show-stats="showStats"
-        :system-status="systemStatus"
-        :refreshing="refreshing"
         @submit-search="handleSmartSearch"
         @toggle-theme="handleToggleTheme"
         @open-settings="settingsDrawerOpen = true"
         @toggle-edit="editMode = !editMode"
-        @refresh-system="loadSystemMetrics(true)"
       />
 
       <!-- Category Pill Bar -->
@@ -517,23 +509,31 @@ onBeforeUnmount(() => {
               class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 grid-flow-dense gap-3"
               :class="isCompact ? 'auto-rows-[88px]' : 'auto-rows-[96px]'"
             >
-              <ServiceCard
-                v-for="item in section.items"
-                :key="item.id"
-                :item="item"
-                :edit-mode="editMode"
-                :online="
-                  item.check_status === 1 && Object.prototype.hasOwnProperty.call(probeMap, String(item.id))
-                    ? probeMap[String(item.id)]
-                    : null
-                "
-                :is-top-match="topMatchItem?.id === item.id"
-                @edit="openEditModal"
-                @delete="handleDeleteItem"
-                @toggle-size="handleToggleSize"
-              />
+              <template v-for="item in section.items" :key="item.id">
+                <WidgetStatsCard
+                  v-if="item.card_type === 'widget_stats'"
+                  :item="item"
+                  :edit-mode="editMode"
+                  @edit="openEditModal"
+                  @delete="handleDeleteItem"
+                />
+                <ServiceCard
+                  v-else
+                  :item="item"
+                  :edit-mode="editMode"
+                  :online="
+                    item.check_status === 1 && Object.prototype.hasOwnProperty.call(probeMap, String(item.id))
+                      ? probeMap[String(item.id)]
+                      : null
+                  "
+                  :is-top-match="topMatchItem?.id === item.id"
+                  @edit="openEditModal"
+                  @delete="handleDeleteItem"
+                  @toggle-size="handleToggleSize"
+                />
+              </template>
 
-              <!-- Dashed '+ 添加服务' Card (Edit Mode Only, Excluded from SortableJS) -->
+              <!-- Dashed '+ 添加卡片' Card (Edit Mode Only, Excluded from SortableJS) -->
               <button
                 v-if="editMode && !normalizedQuery"
                 type="button"
@@ -543,7 +543,7 @@ onBeforeUnmount(() => {
                 <div class="w-7 h-7 rounded-lg bg-black/[0.03] dark:bg-white/[0.04] flex items-center justify-center">
                   <Plus class="w-4 h-4" />
                 </div>
-                <span class="text-xs font-medium">添加服务</span>
+                <span class="text-xs font-medium">添加卡片</span>
               </button>
             </div>
           </section>

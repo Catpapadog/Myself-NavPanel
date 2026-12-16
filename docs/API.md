@@ -23,7 +23,7 @@
 
 ### 1.2 SQLite (`nav.db`) 表结构
 
-数据库连接每次开启 `PRAGMA journal_mode=WAL;` 与 `PRAGMA foreign_keys=ON;`。当 `groups` 与 `items` 同时为空时，`init_db()` 会自动写入 3 个默认分类与 7 个示例服务卡片。
+数据库连接每次开启 `PRAGMA journal_mode=WAL;` 与 `PRAGMA foreign_keys=ON;`。`init_db()` 建表后会自动通过 `PRAGMA table_info(items)` 检查并执行增量迁移（缺失时自动补充 `card_type` 与 `widget_config` 列，平滑兼容旧版 `nav.db`）。当 `groups` 与 `items` 同时为空时，`init_db()` 会自动写入 3 个默认分类与 8 张预置卡片（7 个示例服务卡片 + 1 张归属“核心服务”的 `1x2` 系统状态小组件）。
 
 #### `groups`（服务分类表）
 
@@ -41,14 +41,16 @@
 | `group_id` | `INTEGER` | `REFERENCES groups(id) ON DELETE SET NULL` | 所属分类 ID；允许为 `NULL`（未分类），删除分类时自动置空 |
 | `title` | `TEXT` | `NOT NULL` | 卡片标题（接口校验去首尾空白后 1~80 字符） |
 | `subtitle` | `TEXT` | `DEFAULT ''` | 卡片副标题/说明（接口校验去首尾空白后 ≤ 120 字符） |
-| `url` | `TEXT` | `NOT NULL` | 服务跳转及探活地址（接口校验去首尾空白后 1~1024 字符） |
+| `url` | `TEXT` | `NOT NULL DEFAULT ''` | 服务跳转及探活地址（`card_type == 'service'` 时接口校验去首尾空白后 1~1024 字符；小组件允许为 `""`） |
 | `icon_type` | `TEXT` | `DEFAULT 'lucide'` | 图标类型：`'lucide'`（内置图标）或 `'local'`（本地图片 URL） |
 | `icon_value` | `TEXT` | `DEFAULT 'Globe'` | Lucide 图标名（如 `'Server'`）或本地图标路径（如 `'/uploads/icons/xxx.png'`），1~512 字符 |
 | `icon_color` | `TEXT` | `DEFAULT '#3B82F6'` | 图标与卡片强调色（HEX/颜色字符串，1~32 字符） |
-| `size` | `TEXT` | `DEFAULT '1x1'` | Bento 卡片栅格尺寸：`'1x1'` \| `'2x1'` \| `'1x2'` \| `'2x2'` |
+| `size` | `TEXT` | `DEFAULT '1x1'` | Bento 卡片栅格尺寸：`'1x1'` \| `'2x1'` \| `'1x2'` \| `'2x2'`（`widget_stats` 固定为 `'1x2'`） |
 | `sort_order` | `INTEGER` | `DEFAULT 0` | 同分组内排序权重（升序排列；新建未传时取目标分组 `MAX(sort_order) + 1`） |
-| `check_status` | `INTEGER` | `DEFAULT 1` | 是否参与在线状态探活：`1` 启用，`0` 关闭 |
+| `check_status` | `INTEGER` | `DEFAULT 1` | 是否参与在线状态探活：`1` 启用，`0` 关闭（`card_type != 'service'` 时强制为 `0`） |
 | `open_in_new_tab` | `INTEGER` | `DEFAULT 1` | 点击是否在新标签页打开：`1` 是，`0` 否 |
+| `card_type` | `TEXT` | `DEFAULT 'service'` | 卡片类型：`'service'`（普通服务入口）或 `'widget_stats'`（`1x2` 系统状态小组件） |
+| `widget_config` | `TEXT` | `DEFAULT '{}'` | 小组件 JSON 配置字符串（如 `'{"refresh_interval": 10}'`，`0` 表示仅手动刷新） |
 
 #### `settings`（全局配置键值表）
 
@@ -64,7 +66,7 @@
 | `site_title` | `"BentoNAS"` | 站点/面板标题 |
 | `theme` | `"dark"` | 界面主题（`"dark"` / `"light"`） |
 | `density` | `"compact"` | 卡片布局密度（如 `"compact"` / `"comfortable"`） |
-| `show_stats` | `"true"` | 是否在顶栏展示系统状态监控 |
+| `show_stats` | `"true"` | （历史兼容保留键，前端已由独立 `WidgetStatsCard` 网格小组件替代） |
 | `search_engine` | `"https://www.google.com/search?q="` | 顶栏外部搜索引擎前缀 URL |
 
 ---
@@ -86,10 +88,10 @@
 
 | Method | 路径 | 用途说明 | 请求参数 / Body 示例 | 返回数据结构示例 | 特殊逻辑 |
 | --- | --- | --- | --- | --- | --- |
-| `GET` | `/api/items` | 获取服务卡片列表 | 可选 Query：`?group_id=1` | `[{"id": 1, "group_id": 1, "title": "Portainer", "subtitle": "Docker 容器编排", "url": "http://192.168.1.10:9000", "icon_type": "lucide", "icon_value": "Container", "icon_color": "#0EA5E9", "size": "1x1", "sort_order": 1, "check_status": 1, "open_in_new_tab": 1}]` | 按 `sort_order ASC, id ASC` 排序；传 `group_id` 时仅返回该分类卡片 |
-| `POST` | `/api/items` | 新建服务卡片 | `{"group_id": 1, "title": "Grafana", "subtitle": "监控面板", "url": "http://192.168.1.10:3001", "icon_type": "lucide", "icon_value": "Activity", "icon_color": "#F59E0B", "size": "1x1", "check_status": 1, "open_in_new_tab": 1}` | 同单条 `ItemOut` 结构（见上） | 状态码 `201`；若传 `group_id` 会校验分类存在性（否则 `400`）；未传 `sort_order` 时追加到目标组末尾；触发探活缓存失效 |
+| `GET` | `/api/items` | 获取服务卡片列表 | 可选 Query：`?group_id=1` | `[{"id": 1, "group_id": 1, "title": "Portainer", "subtitle": "Docker 容器编排", "url": "http://192.168.1.10:9000", "icon_type": "lucide", "icon_value": "Container", "icon_color": "#0EA5E9", "size": "1x1", "sort_order": 1, "check_status": 1, "open_in_new_tab": 1, "card_type": "service", "widget_config": "{}"}]` | 按 `sort_order ASC, id ASC` 排序；传 `group_id` 时仅返回该分类卡片；缺失列值自动 `COALESCE` 回填默认值 |
+| `POST` | `/api/items` | 新建服务卡片或系统组件 | `{"group_id": 1, "title": "系统状态", "url": "", "size": "1x2", "check_status": 0, "card_type": "widget_stats", "widget_config": "{\"refresh_interval\": 10}"}` | 同单条 `ItemOut` 结构（见上） | 状态码 `201`；`card_type == 'service'` 时校验 `url` 非空，非 `service` 时允许 `url=""` 且强制 `check_status=0`；校验 `group_id` 存在性（否则 `400`）；未传 `sort_order` 追加到目标组末尾；触发探活缓存失效 |
 | `PUT` | `/api/items/reorder` | 批量更新卡片排序 | `[{"id": 2, "sort_order": 0}, {"id": 1, "sort_order": 1}]` | `{"ok": true, "updated": 2}` | 空数组直接返回 `updated: 0`；单事务批量更新，失败回滚并返回 `500` |
-| `PUT` | `/api/items/{item_id}` | 更新服务卡片 | `{"size": "2x1", "title": "新标题"}`（支持部分更新） | 更新后的完整 `ItemOut` 对象 | 卡片不存在返回 `404`；修改 `group_id` 会校验目标分类（否则 `400`），且跨组移动未传 `sort_order` 时自动追加到目标组末尾；若修改了 `url` 或 `check_status` 会使探活缓存失效 |
+| `PUT` | `/api/items/{item_id}` | 更新服务卡片或系统组件 | `{"size": "2x1", "title": "新标题"}` 或 `{"widget_config": "{\"refresh_interval\": 30}"}`（支持部分更新） | 更新后的完整 `ItemOut` 对象 | 卡片不存在返回 `404`；合并后若 `card_type == 'service'` 校验 `url` 非空，非 `service` 时强制 `check_status=0`；修改 `group_id` 校验目标分类（否则 `400`）；修改 `url` / `check_status` / `card_type` 时使探活缓存失效 |
 | `DELETE` | `/api/items/{item_id}` | 删除服务卡片 | 路径参数 `item_id` | `{"ok": true, "id": 1}` | 卡片不存在返回 `404`；触发探活缓存失效 |
 
 ### 2.3 配置与备份恢复（`/api/settings`、`/api/backup`）
@@ -98,15 +100,15 @@
 | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/settings` | 获取全量全局配置 | 无 | `{"site_title": "BentoNAS", "theme": "dark", "density": "compact", "show_stats": "true", "search_engine": "https://www.google.com/search?q="}` | 以 `DEFAULT_SETTINGS` 为底板合并数据库键值，所有 value 均为字符串 |
 | `PUT` | `/api/settings` | 批量更新/新增配置项 | `{"theme": "light", "show_stats": false}`（值可为 `str \| int \| float \| bool`） | 更新后的完整配置对象（结构同 `GET /api/settings`，布尔转为 `"true"` / `"false"`） | 使用 `ON CONFLICT(key) DO UPDATE` 增量写入；异常回滚返回 `500` |
-| `GET` | `/api/backup/export` | 导出全量配置备份 JSON | 无 | `{"version": 1, "exported_at": "2026-12-16T13:30:00+00:00", "groups": [...], "items": [...], "settings": {...}}` | `exported_at` 为 UTC ISO-8601 时间戳；`settings` 已合并默认项 |
-| `POST` | `/api/backup/import` | 全量导入并覆盖恢复 | `{"version": 1, "groups": [...], "items": [...], "settings": {...}}` | `{"ok": true, "groups": 3, "items": 7}` | 单事务清空并重建 `items`/`groups`/`settings`；若 `item.group_id` 不在导入分类中则置 `null`；自动补齐 `DEFAULT_SETTINGS` 并使探活缓存失效；任意异常回滚并返回 `400` |
+| `GET` | `/api/backup/export` | 导出全量配置备份 JSON | 无 | `{"version": 1, "exported_at": "2026-12-16T13:30:00+00:00", "groups": [...], "items": [{"id": 1, ..., "card_type": "service", "widget_config": "{}"}], "settings": {...}}` | `exported_at` 为 UTC ISO-8601 时间戳；`items` 完整包含 `card_type` 与 `widget_config` 字段；`settings` 已合并默认项 |
+| `POST` | `/api/backup/import` | 全量导入并覆盖恢复 | `{"version": 1, "groups": [...], "items": [...], "settings": {...}}` | `{"ok": true, "groups": 3, "items": 8}` | 单事务清空并重建 `items`/`groups`/`settings`；兼容旧版无 `card_type`/`widget_config` 备份 JSON（自动回填 `'service'` 与 `'{}'`）；若 `card_type != 'service'` 允许 `url=""` 且强制 `check_status=0`；若 `item.group_id` 不在导入分类中则置 `null`；自动补齐 `DEFAULT_SETTINGS` 并使探活缓存失效；任意异常回滚并返回 `400` |
 
 ### 2.4 系统状态、探活与图标（`/api/system`）
 
 | Method | 路径 | 用途说明 | 请求参数 / Body 示例 | 返回数据结构示例 | 特殊逻辑 |
 | --- | --- | --- | --- | --- | --- |
-| `GET` | `/api/system/status` | 获取宿主机资源占用 | 无 | `{"cpu_percent": 12.5, "memory_percent": 48.2, "disk_percent": 61.0, "disk_free_gb": 512.4}` | 通过 `asyncio.to_thread` 调用 `psutil`（CPU 采样间隔 `0.1s`，数值保留 1 位小数）；单项采集异常降级为 `null` |
-| `GET` | `/api/system/probe` | 并发探测服务在线状态 | 可选 Query：`?force=1`（默认 `force=0`） | `{"1": true, "2": false}`（键为卡片 ID 字符串） | **内存缓存 TTL = 60s**（`force` 非 0 或卡片变更时强制刷新）；仅探测 `check_status = 1` 的卡片；先发 HTTP `HEAD`（允许重定向、忽略 TLS 校验、超时 `1.5s`、不走环境代理），遇 `405` 回退 `GET`，**HTTP 状态码 `< 500` 判为在线（`true`）**，`>= 500` 判为离线；HTTP 异常时回退 TCP 端口连通性探测（超时 `1.0s`，默认端口 443/80） |
+| `GET` | `/api/system/status` | 获取宿主机资源占用 | 无 | `{"cpu_percent": 12.5, "memory_percent": 48.2, "disk_percent": 61.0, "disk_free_gb": 512.4}` | 通过 `asyncio.to_thread` 调用 `psutil`（CPU 采样间隔 `0.1s` 与内存实时读取；**仅对 `psutil.disk_usage(...)` 增加 60s 内存 TTL 缓存**，避免前端轮询影响 NAS 机械硬盘休眠；数值保留 1 位小数）；单项采集异常降级为 `null` |
+| `GET` | `/api/system/probe` | 并发探测服务在线状态 | 可选 Query：`?force=1`（默认 `force=0`） | `{"1": true, "2": false}`（键为卡片 ID 字符串） | **内存缓存 TTL = 60s**（`force` 非 0 或卡片变更时强制刷新）；仅探测 `check_status = 1 AND COALESCE(card_type, 'service') = 'service'` 且 `url` 非空的卡片；先发 HTTP `HEAD`（允许重定向、忽略 TLS 校验、超时 `1.5s`、不走环境代理），遇 `405` 回退 `GET`，**HTTP 状态码 `< 500` 判为在线（`true`）**，`>= 500` 判为离线；HTTP 异常时回退 TCP 端口连通性探测（超时 `1.0s`，默认端口 443/80） |
 | `POST` | `/api/system/fetch-icon` | 从目标服务 URL 自动抓取图标 | `{"url": "http://192.168.1.10:8096"}` | `{"icon_url": "/uploads/icons/<md5>.png"}` | 仅允许 `http`/`https`（否则 `400`）；内网/本地域名自动禁用环境代理；解析 HTML 前 100KB 的 `<link rel="*icon*">` 并追加 `/favicon.ico`，最多尝试前 6 个候选；限制单文件 `≤ 2MB`，通过魔数与 Content-Type 校验拒绝 HTML 错误页，失败返回 `400` |
 | `POST` | `/api/system/upload-icon` | 手动上传本地图标文件 | `multipart/form-data`，字段名 `file` | `{"icon_url": "/uploads/icons/<md5>.png"}` | 仅允许扩展名 `png` / `jpg` / `jpeg` / `webp` / `svg` / `ico`，文件非空且 `≤ 2MB`；校验文件二进制魔数或 SVG 头防止伪造后缀（无效返回 `400`），按内容 MD5 去重保存 |
 

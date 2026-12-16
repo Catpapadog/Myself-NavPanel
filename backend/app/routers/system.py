@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import ipaddress
 import re
+import threading
 import time
 from typing import Optional
 from urllib.parse import urljoin, urlparse
@@ -19,6 +20,11 @@ router = APIRouter(prefix="/api/system", tags=["system"])
 PROBE_CACHE_TTL = 60.0
 _probe_cache: dict[str, bool] = {}
 _probe_cache_time: float = 0.0
+
+DISK_CACHE_TTL = 60.0
+_disk_cache_lock = threading.Lock()
+_disk_cache_time: float = 0.0
+_disk_cache_value: tuple[Optional[float], Optional[float]] = (None, None)
 
 MAX_ICON_BYTES = 2 * 1024 * 1024  # 2MB
 ALLOWED_ICON_EXTS = {"png", "jpg", "jpeg", "webp", "svg", "ico"}
@@ -111,7 +117,12 @@ async def probe_services(force: int = Query(default=0)):
 
     async with get_db() as db:
         async with db.execute(
-            "SELECT id, url FROM items WHERE check_status = 1"
+            """
+            SELECT id, url FROM items
+            WHERE check_status = 1
+              AND COALESCE(card_type, 'service') = 'service'
+              AND TRIM(COALESCE(url, '')) != ''
+            """
         ) as cur:
             rows = await cur.fetchall()
 
@@ -131,6 +142,23 @@ async def probe_services(force: int = Query(default=0)):
     return _probe_cache
 
 
+def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
+    global _disk_cache_time, _disk_cache_value
+    with _disk_cache_lock:
+        now = time.monotonic()
+        if _disk_cache_time > 0 and (now - _disk_cache_time) < DISK_CACHE_TTL:
+            return _disk_cache_value
+        try:
+            usage = psutil.disk_usage(MONITOR_DISK_PATH)
+            disk_percent = round(float(usage.percent), 1)
+            disk_free_gb = round(float(usage.free) / (1024**3), 1)
+            _disk_cache_value = (disk_percent, disk_free_gb)
+            _disk_cache_time = time.monotonic()
+            return _disk_cache_value
+        except Exception:
+            return None, None
+
+
 def _read_system_status() -> dict[str, Optional[float]]:
     cpu_percent: Optional[float] = None
     memory_percent: Optional[float] = None
@@ -147,13 +175,7 @@ def _read_system_status() -> dict[str, Optional[float]]:
     except Exception:
         memory_percent = None
 
-    try:
-        usage = psutil.disk_usage(MONITOR_DISK_PATH)
-        disk_percent = round(float(usage.percent), 1)
-        disk_free_gb = round(float(usage.free) / (1024**3), 1)
-    except Exception:
-        disk_percent = None
-        disk_free_gb = None
+    disk_percent, disk_free_gb = _get_disk_usage_cached()
 
     return {
         "cpu_percent": cpu_percent,
