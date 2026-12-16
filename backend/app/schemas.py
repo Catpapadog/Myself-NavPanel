@@ -8,6 +8,7 @@ NonEmptyUrl = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 TrimmedSubtitle = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 TrimmedIconValue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
 TrimmedColor = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+CardSize = Literal["1x1", "2x1", "1x2", "2x2"]
 
 SettingValue = str | int | float | bool
 
@@ -36,7 +37,7 @@ class ItemCreate(BaseModel):
     icon_type: Literal["lucide", "local"] = "lucide"
     icon_value: TrimmedIconValue = "Globe"
     icon_color: TrimmedColor = "#3B82F6"
-    size: Literal["1x1", "2x1"] = "1x1"
+    size: CardSize = "1x1"
     sort_order: Optional[int] = None
     check_status: int = Field(default=1, ge=0, le=1)
     open_in_new_tab: int = Field(default=1, ge=0, le=1)
@@ -50,7 +51,7 @@ class ItemUpdate(BaseModel):
     icon_type: Optional[Literal["lucide", "local"]] = None
     icon_value: Optional[TrimmedIconValue] = None
     icon_color: Optional[TrimmedColor] = None
-    size: Optional[Literal["1x1", "2x1"]] = None
+    size: Optional[CardSize] = None
     sort_order: Optional[int] = None
     check_status: Optional[int] = Field(None, ge=0, le=1)
     open_in_new_tab: Optional[int] = Field(None, ge=0, le=1)
@@ -95,7 +96,7 @@ class BackupItem(BaseModel):
     icon_type: Literal["lucide", "local"] = "lucide"
     icon_value: TrimmedIconValue = "Globe"
     icon_color: TrimmedColor = "#3B82F6"
-    size: Literal["1x1", "2x1"] = "1x1"
+    size: CardSize = "1x1"
     sort_order: int = 0
     check_status: int = Field(default=1, ge=0, le=1)
     open_in_new_tab: int = Field(default=1, ge=0, le=1)

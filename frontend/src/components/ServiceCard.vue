@@ -3,6 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowUpRight, GripVertical, Pencil, Trash2 } from 'lucide-vue-next'
 import { getLucideIcon } from '../utils/icons'
 
+const SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
+const SIZE_LABELS = {
+  '1x1': '1×1',
+  '2x1': '2×1',
+  '1x2': '1×2',
+  '2x2': '2×2',
+}
+
 const props = defineProps({
   item: { type: Object, required: true },
   editMode: { type: Boolean, default: false },
@@ -16,7 +24,61 @@ const emit = defineEmits(['edit', 'delete', 'toggle-size'])
 const confirmingDelete = ref(false)
 let confirmTimer = null
 
-const isWide = computed(() => props.item.size === '2x1')
+const cardSize = computed(() =>
+  SIZE_ORDER.includes(props.item.size) ? props.item.size : '1x1'
+)
+const isWide = computed(() => cardSize.value === '2x1')
+const isTall = computed(() => cardSize.value === '1x2')
+const isLarge = computed(() => cardSize.value === '2x2')
+const isFeatured = computed(() => cardSize.value !== '1x1')
+
+const sizeLabel = computed(() => SIZE_LABELS[cardSize.value] || '1×1')
+const nextSizeLabel = computed(() => {
+  const idx = SIZE_ORDER.indexOf(cardSize.value)
+  const next = SIZE_ORDER[(idx + 1) % SIZE_ORDER.length]
+  return SIZE_LABELS[next]
+})
+
+const gridSpanClass = computed(() => {
+  switch (cardSize.value) {
+    case '2x1':
+      return 'col-span-2 row-span-1'
+    case '1x2':
+      return 'col-span-1 row-span-2'
+    case '2x2':
+      return 'col-span-2 row-span-2'
+    default:
+      return 'col-span-1 row-span-1'
+  }
+})
+
+const cardLayoutClass = computed(() => {
+  if (isLarge.value) {
+    return 'flex-col justify-between p-4 sm:p-5 gap-3'
+  }
+  if (isTall.value) {
+    return props.editMode
+      ? 'flex-col justify-between px-3.5 sm:px-4 pt-3.5 sm:pt-4 pb-12 gap-2.5'
+      : 'flex-col justify-between p-3.5 sm:p-4 gap-2.5'
+  }
+  if (isWide.value) {
+    return 'flex-col justify-center gap-2 p-3.5'
+  }
+  return props.editMode
+    ? 'flex-col justify-start pt-2.5 px-3 pb-9'
+    : 'flex-col justify-center gap-2 p-3 sm:p-3.5'
+})
+
+const toolbarPositionClass = computed(() => {
+  if (isLarge.value) {
+    return 'top-3.5 right-3.5 gap-0.5 px-1.5 py-1'
+  }
+  if (isWide.value) {
+    return 'top-2.5 right-3 gap-0.5 px-1.5 py-1'
+  }
+  return 'bottom-2 left-2.5 right-2.5 justify-between px-1.5 py-0.5'
+})
+
 const LucideIcon = computed(() => getLucideIcon(props.item.icon_value))
 
 function parseHexRgb(color) {
@@ -54,7 +116,7 @@ const iconDockStyle = computed(() => {
 })
 
 const hostnameHint = computed(() => {
-  if (!props.item.url) return '192.168.1.10'
+  if (!props.item.url) return ''
   try {
     const u = new URL(props.item.url)
     return u.host
@@ -119,10 +181,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="relative h-full"
-    :class="[
-      !preview ? 'sortable-item' : '',
-      isWide ? 'col-span-2' : 'col-span-1',
-    ]"
+    :class="[!preview ? 'sortable-item' : '', gridSpanClass]"
     :data-id="item.id"
   >
     <a
@@ -132,13 +191,7 @@ onBeforeUnmount(() => {
       :tabindex="preview ? -1 : undefined"
       class="group relative flex h-full w-full rounded-2xl bento-surface select-none overflow-hidden bento-focus"
       :class="[
-        isWide
-          ? editMode
-            ? 'flex-row items-center gap-3 p-3.5 pr-36'
-            : 'flex-row items-center gap-3.5 p-3.5'
-          : editMode
-            ? 'flex-col justify-start pt-2.5 px-3 pb-9'
-            : 'flex-col justify-center gap-2 p-3 sm:p-3.5',
+        cardLayoutClass,
         preview
           ? 'cursor-default'
           : editMode
@@ -154,7 +207,7 @@ onBeforeUnmount(() => {
       <div
         class="pointer-events-none absolute inset-0 transition-opacity duration-300"
         :class="
-          isWide
+          isFeatured
             ? 'opacity-40 dark:opacity-55 group-hover:opacity-90 dark:group-hover:opacity-100'
             : 'opacity-0 group-hover:opacity-80 dark:group-hover:opacity-100'
         "
@@ -162,49 +215,218 @@ onBeforeUnmount(() => {
         aria-hidden="true"
       />
 
-      <!-- ==================== 2x1 Wide Bento Card Layout ==================== -->
-      <template v-if="isWide">
-        <!-- Left: Featured Icon Dock -->
-        <div
-          v-if="item.icon_type === 'local' && item.icon_value"
-          class="relative z-[1] w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
-        >
-          <img
-            :src="item.icon_value"
-            :alt="item.title || '服务图标'"
-            class="w-full h-full p-1.5 object-contain"
-            loading="lazy"
-          />
-        </div>
-        <div
-          v-else
-          class="relative z-[1] w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 border transition-transform duration-200"
-          :style="iconDockStyle"
-        >
-          <component :is="LucideIcon" class="w-5 h-5" :stroke-width="2" />
-        </div>
-
-        <!-- Center: Title + Subtitle Stack -->
-        <div class="relative z-[1] flex-1 min-w-0 flex flex-col justify-center">
-          <h3
-            class="text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 truncate leading-snug"
+      <!-- ==================== 2x2 Large Hero Bento Card ==================== -->
+      <template v-if="isLarge">
+        <div class="relative z-[1] flex flex-col gap-3 min-w-0">
+          <!-- Top Row: Hero Icon Dock + Aligned Title on Right + Status Pill -->
+          <div
+            class="flex items-center justify-between gap-3 min-w-0"
+            :class="{ 'pr-36': editMode }"
           >
-            {{ item.title || '未命名服务' }}
-          </h3>
+            <div class="flex items-center gap-3.5 min-w-0 flex-1">
+              <div
+                v-if="item.icon_type === 'local' && item.icon_value"
+                class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
+              >
+                <img
+                  :src="item.icon_value"
+                  :alt="item.title || '服务图标'"
+                  class="w-full h-full p-2 object-contain"
+                  loading="lazy"
+                />
+              </div>
+              <div
+                v-else
+                class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border"
+                :style="iconDockStyle"
+              >
+                <component :is="LucideIcon" class="w-6 h-6" :stroke-width="2" />
+              </div>
+
+              <h3
+                class="text-[18px] sm:text-[20px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-slate-50 truncate leading-tight"
+              >
+                {{ item.title || '未命名服务' }}
+              </h3>
+            </div>
+
+            <div v-if="!editMode" class="flex items-center gap-2 shrink-0">
+              <span
+                v-if="isTopMatch"
+                class="text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+              >
+                ↵ 直达
+              </span>
+              <span
+                v-if="item.check_status === 1 && online !== null"
+                class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                :class="
+                  online
+                    ? 'bg-emerald-500/[0.09] text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                    : 'bg-slate-100 dark:bg-white/[0.05] text-slate-500 dark:text-slate-400 border-black/[0.05] dark:border-white/[0.07]'
+                "
+                :title="online ? '服务在线' : '服务离线或不可达'"
+              >
+                <span
+                  class="w-1.5 h-1.5 rounded-full"
+                  :class="
+                    online
+                      ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)]'
+                      : 'bg-slate-400 dark:bg-white/30'
+                  "
+                />
+                <span>{{ online ? '在线' : '离线' }}</span>
+              </span>
+              <ArrowUpRight
+                v-if="!preview"
+                class="hidden sm:block w-4 h-4 text-slate-400 opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150"
+              />
+            </div>
+          </div>
+
+          <!-- Subtitle -->
           <p
             v-if="item.subtitle"
-            class="text-xs text-slate-500 dark:text-slate-400 truncate leading-snug mt-0.5"
+            class="text-[13px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed"
           >
             {{ item.subtitle }}
           </p>
         </div>
 
-        <!-- Right: Status + Hover Arrow + Hostname Chip (Non-edit mode) -->
+        <!-- Bottom Footer: Host Chip + Open Hint -->
         <div
-          v-if="!editMode"
-          class="relative z-[1] flex flex-col items-end justify-between self-stretch py-0.5 shrink-0 gap-1.5"
+          v-if="hostnameHint || (!editMode && !preview)"
+          class="relative z-[1] flex items-center justify-between gap-2 pt-2.5 border-t border-black/[0.05] dark:border-white/[0.06]"
         >
-          <div class="flex items-center gap-1.5">
+          <span
+            v-if="hostnameHint"
+            class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.06] text-slate-500 dark:text-slate-400 truncate max-w-[220px]"
+          >
+            {{ hostnameHint }}
+          </span>
+          <span
+            v-if="!editMode && !preview"
+            class="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-colors shrink-0 ml-auto"
+          >
+            <span>打开服务</span>
+            <ArrowUpRight class="w-3 h-3" />
+          </span>
+        </div>
+      </template>
+
+      <!-- ==================== 1x2 Tall Vertical Bento Card ==================== -->
+      <template v-else-if="isTall">
+        <div class="relative z-[1] flex flex-col gap-2.5 min-w-0">
+          <!-- Top Row: Icon Dock + Aligned Title on Right + Status Dot -->
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
+                v-if="item.icon_type === 'local' && item.icon_value"
+                class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
+              >
+                <img
+                  :src="item.icon_value"
+                  :alt="item.title || '服务图标'"
+                  class="w-full h-full p-1.5 object-contain"
+                  loading="lazy"
+                />
+              </div>
+              <div
+                v-else
+                class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+                :style="iconDockStyle"
+              >
+                <component :is="LucideIcon" class="w-5 h-5" :stroke-width="2" />
+              </div>
+
+              <h3
+                class="text-[15.5px] sm:text-base font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 line-clamp-2 leading-tight"
+              >
+                {{ item.title || '未命名服务' }}
+              </h3>
+            </div>
+
+            <div v-if="!editMode" class="flex items-center gap-1.5 shrink-0">
+              <span
+                v-if="isTopMatch"
+                class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400"
+              >
+                ↵
+              </span>
+              <span
+                v-if="item.check_status === 1 && online !== null"
+                class="w-2 h-2 rounded-full transition-colors"
+                :class="
+                  online
+                    ? 'bg-emerald-500 ring-2 ring-emerald-500/20 shadow-[0_0_8px_rgba(16,185,129,0.55)]'
+                    : 'bg-slate-300 dark:bg-white/20 ring-2 ring-black/[0.04] dark:ring-white/[0.05]'
+                "
+                :title="online ? '服务在线' : '服务离线或不可达'"
+              />
+              <ArrowUpRight
+                v-if="!preview"
+                class="hidden sm:block w-3.5 h-3.5 text-slate-400 opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150"
+              />
+            </div>
+          </div>
+
+          <!-- Subtitle -->
+          <p
+            v-if="item.subtitle"
+            class="text-xs text-slate-500 dark:text-slate-400 line-clamp-3 leading-relaxed"
+          >
+            {{ item.subtitle }}
+          </p>
+        </div>
+
+        <!-- Bottom Footer: Host Chip -->
+        <div
+          v-if="!editMode && hostnameHint"
+          class="relative z-[1] pt-2.5 border-t border-black/[0.05] dark:border-white/[0.06]"
+        >
+          <span
+            class="inline-block max-w-full text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.06] text-slate-500 dark:text-slate-400 truncate align-middle"
+          >
+            {{ hostnameHint }}
+          </span>
+        </div>
+      </template>
+
+      <!-- ==================== 2x1 Wide Bento Card Layout ==================== -->
+      <template v-else-if="isWide">
+        <!-- Top Row: Icon Dock + Aligned Title on Right + Status Indicator -->
+        <div
+          class="relative z-[1] flex items-center justify-between gap-2.5 min-w-0"
+          :class="{ 'pr-36': editMode }"
+        >
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div
+              v-if="item.icon_type === 'local' && item.icon_value"
+              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
+            >
+              <img
+                :src="item.icon_value"
+                :alt="item.title || '服务图标'"
+                class="w-full h-full p-1.5 object-contain"
+                loading="lazy"
+              />
+            </div>
+            <div
+              v-else
+              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+              :style="iconDockStyle"
+            >
+              <component :is="LucideIcon" class="w-[18px] h-[18px]" :stroke-width="2" />
+            </div>
+
+            <h3
+              class="text-[15.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 truncate leading-tight"
+            >
+              {{ item.title || '未命名服务' }}
+            </h3>
+          </div>
+
+          <div v-if="!editMode" class="flex items-center gap-1.5 shrink-0">
             <span
               v-if="isTopMatch"
               class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20"
@@ -226,9 +448,22 @@ onBeforeUnmount(() => {
               class="hidden sm:block w-3.5 h-3.5 text-slate-400 dark:text-slate-400 opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150"
             />
           </div>
+        </div>
 
+        <!-- Bottom Row: Subtitle + Hostname Chip -->
+        <div
+          v-if="item.subtitle || (!editMode && hostnameHint)"
+          class="relative z-[1] flex items-center justify-between gap-2 min-w-0"
+        >
+          <p
+            v-if="item.subtitle"
+            class="text-xs text-slate-500 dark:text-slate-400 truncate leading-tight"
+          >
+            {{ item.subtitle }}
+          </p>
           <span
-            class="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.06] text-slate-500 dark:text-slate-400 truncate max-w-[130px] sm:max-w-[160px]"
+            v-if="!editMode && hostnameHint"
+            class="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.06] text-slate-500 dark:text-slate-400 truncate max-w-[140px] sm:max-w-[175px] shrink-0 ml-auto"
           >
             {{ hostnameHint }}
           </span>
@@ -237,7 +472,7 @@ onBeforeUnmount(() => {
 
       <!-- ==================== 1x1 Standard Bento Card Layout ==================== -->
       <template v-else>
-        <!-- Top Row: Normalized Icon Dock + Title + Status Dot -->
+        <!-- Top Row: Normalized Icon Dock + Aligned Title on Right + Status Dot -->
         <div class="relative z-[1] flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
           <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <div
@@ -266,8 +501,8 @@ onBeforeUnmount(() => {
             </div>
 
             <h3
-              class="font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-50 truncate leading-snug"
-              :class="editMode ? 'text-[13.5px]' : 'text-[13.5px] sm:text-[14.5px]'"
+              class="font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-50 truncate leading-tight"
+              :class="editMode ? 'text-[14px]' : 'text-[14px] sm:text-[15px]'"
             >
               {{ item.title || '未命名服务' }}
             </h3>
@@ -308,15 +543,11 @@ onBeforeUnmount(() => {
       </template>
     </a>
 
-    <!-- Edit Mode Toolbar (Non-overlapping: bottom dock on 1x1, right-center dock on 2x1) -->
+    <!-- Edit Mode Toolbar (Non-overlapping across all 4 Bento sizes) -->
     <div
       v-if="editMode && !preview"
       class="absolute z-10 flex items-center rounded-xl bg-slate-100/95 dark:bg-[#1E1E25]/95 border border-black/[0.07] dark:border-white/[0.10] shadow-sm backdrop-blur-md"
-      :class="
-        isWide
-          ? 'right-3 top-1/2 -translate-y-1/2 gap-0.5 px-1.5 py-1'
-          : 'bottom-2 left-2.5 right-2.5 justify-between px-1.5 py-0.5'
-      "
+      :class="toolbarPositionClass"
     >
       <button
         type="button"
@@ -331,10 +562,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 hover:bg-black/[0.06] dark:hover:bg-white/10 transition-colors cursor-pointer"
-          :title="isWide ? '切换为 1×1' : '切换为 2×1'"
+          :title="`切换为 ${nextSizeLabel}`"
           @click="handleToggleSize"
         >
-          {{ isWide ? '2×1' : '1×1' }}
+          {{ sizeLabel }}
         </button>
 
         <button

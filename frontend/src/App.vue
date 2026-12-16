@@ -304,8 +304,11 @@ function openEditModal(item) {
   itemModalOpen.value = true
 }
 
+const CARD_SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
+
 async function handleToggleSize(item) {
-  const nextSize = item.size === '2x1' ? '1x1' : '2x1'
+  const currentIdx = CARD_SIZE_ORDER.indexOf(item.size)
+  const nextSize = CARD_SIZE_ORDER[(currentIdx + 1) % CARD_SIZE_ORDER.length]
   try {
     const updated = await api.updateItem(item.id, { size: nextSize })
     items.value = items.value.map((i) => (i.id === item.id ? updated : i))

@@ -36,14 +36,25 @@ const form = reactive({
   open_in_new_tab: 1,
 })
 
+const SIZE_OPTIONS = [
+  { value: '1x1', shortLabel: '1×1', fullLabel: '1 × 1 标准', previewClass: 'w-[224px] h-[88px]' },
+  { value: '2x1', shortLabel: '2×1', fullLabel: '2 × 1 宽卡', previewClass: 'w-full max-w-[440px] h-[88px]' },
+  { value: '1x2', shortLabel: '1×2', fullLabel: '1 × 2 竖卡', previewClass: 'w-[224px] h-[188px]' },
+  { value: '2x2', shortLabel: '2×2', fullLabel: '2 × 2 大卡', previewClass: 'w-full max-w-[440px] h-[188px]' },
+]
+
+const currentSizeOption = computed(
+  () => SIZE_OPTIONS.find((opt) => opt.value === form.size) || SIZE_OPTIONS[0]
+)
+
 const isEditing = computed(() => Boolean(props.item?.id))
 const PreviewIcon = computed(() => getLucideIcon(form.lucide_icon))
 
 const previewItem = computed(() => ({
   id: props.item?.id || 0,
-  title: form.title.trim() || '服务名称预览',
-  subtitle: form.subtitle.trim() || '副标题说明示例',
-  url: normalizeUrlInput(form.url) || 'http://192.168.1.10:8096',
+  title: form.title.trim() || '未命名服务',
+  subtitle: form.subtitle.trim(),
+  url: normalizeUrlInput(form.url),
   icon_type: form.icon_type,
   icon_value:
     form.icon_type === 'local'
@@ -339,13 +350,13 @@ async function handleSubmit() {
               卡片实时预览
             </span>
             <span class="text-[10.5px] font-mono text-slate-400 dark:text-slate-500">
-              {{ form.size === '2x1' ? '2 × 1 宽卡' : '1 × 1 标准' }}
+              {{ currentSizeOption.fullLabel }}
             </span>
           </div>
           <div class="flex justify-center">
             <div
-              class="h-[88px] transition-all duration-200"
-              :class="form.size === '2x1' ? 'w-full max-w-[440px]' : 'w-[224px]'"
+              class="transition-all duration-200"
+              :class="currentSizeOption.previewClass"
             >
               <ServiceCard
                 :item="previewItem"
@@ -426,30 +437,21 @@ async function handleSubmit() {
             <span class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
               卡片尺寸
             </span>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-4 gap-1.5">
               <button
+                v-for="opt in SIZE_OPTIONS"
+                :key="opt.value"
                 type="button"
-                class="h-9 rounded-xl text-xs font-medium border transition-all cursor-pointer bento-focus"
+                class="h-9 rounded-xl text-xs font-mono font-medium border transition-all cursor-pointer bento-focus"
                 :class="
-                  form.size === '1x1'
+                  form.size === opt.value
                     ? 'bg-blue-500/[0.12] border-blue-500 text-blue-600 dark:text-blue-400'
                     : 'bg-slate-100/70 dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.07]'
                 "
-                @click="form.size = '1x1'"
+                :title="opt.fullLabel"
+                @click="form.size = opt.value"
               >
-                1 × 1 标准
-              </button>
-              <button
-                type="button"
-                class="h-9 rounded-xl text-xs font-medium border transition-all cursor-pointer bento-focus"
-                :class="
-                  form.size === '2x1'
-                    ? 'bg-blue-500/[0.12] border-blue-500 text-blue-600 dark:text-blue-400'
-                    : 'bg-slate-100/70 dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.07]'
-                "
-                @click="form.size = '2x1'"
-              >
-                2 × 1 宽卡
+                {{ opt.shortLabel }}
               </button>
             </div>
           </div>
