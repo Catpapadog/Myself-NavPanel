@@ -1,4 +1,5 @@
 .git
+.agent
 .venv
 backend/.venv
 backend/data
@@ -7,4 +8,3 @@ frontend/node_modules
 frontend/dist
 **/__pycache__
 *.pyc
-bento-nas-spec.md.md

@@ -28,6 +28,7 @@ backend/data/
 Thumbs.db
 desktop.ini
 
-# IDE
+# IDE & AI Agent local config
 .vscode/
 .idea/
+.agent/
