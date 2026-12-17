@@ -306,7 +306,7 @@ def _extract_icon_links(html: str, base_url: str) -> list[str]:
     return candidates
 
 
-def _detect_magic_ext(data: bytes) -> Optional[str]:
+def detect_icon_magic_ext(data: bytes) -> Optional[str]:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -322,6 +322,9 @@ def _detect_magic_ext(data: bytes) -> Optional[str]:
     if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
         return "svg"
     return None
+
+
+_detect_magic_ext = detect_icon_magic_ext
 
 
 def _detect_icon_ext(content_type: str, url_or_name: str, data: bytes) -> Optional[str]:
@@ -459,7 +462,7 @@ async def upload_icon(file: UploadFile = File(...)):
     return {"icon_url": f"/uploads/icons/{saved_name}"}
 
 
-def _detect_wallpaper_magic_ext(data: bytes) -> Optional[str]:
+def detect_wallpaper_magic_ext(data: bytes) -> Optional[str]:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -471,6 +474,9 @@ def _detect_wallpaper_magic_ext(data: bytes) -> Optional[str]:
     if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis", b"mif1"):
         return "avif"
     return None
+
+
+_detect_wallpaper_magic_ext = detect_wallpaper_magic_ext
 
 
 @router.get("/wallpapers")

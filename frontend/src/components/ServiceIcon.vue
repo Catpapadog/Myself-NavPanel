@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { getLucideIcon } from '../utils/icons'
 
 const props = defineProps({
@@ -11,6 +11,7 @@ const props = defineProps({
   glyphClass: { type: String, default: 'w-[18px] h-[18px]' },
 })
 
+const assetVersion = inject('assetVersion', null)
 const loadError = ref(false)
 
 const showLocal = computed(
@@ -19,7 +20,7 @@ const showLocal = computed(
 const LucideIcon = computed(() => getLucideIcon(props.iconValue))
 
 watch(
-  () => [props.iconType, props.iconValue],
+  () => [props.iconType, props.iconValue, assetVersion?.value ?? 0],
   () => {
     loadError.value = false
   }

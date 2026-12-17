@@ -81,7 +81,10 @@ const {
 } = useConfirmAction(3000)
 
 // Backup & Restore state
+const MAX_ARCHIVE_UPLOAD_BYTES = 100 * 1024 * 1024
+const MAX_JSON_UPLOAD_BYTES = 16 * 1024 * 1024
 const exporting = ref(false)
+const exportingJson = ref(false)
 const importing = ref(false)
 const pendingImport = ref(null)
 const importError = ref('')
@@ -289,32 +292,69 @@ function handleDeleteGroup(group) {
   })
 }
 
-// JSON Backup Export & Import
-async function handleExportBackup() {
-  if (exporting.value) return
+// Full ZIP Archive & Legacy JSON Backup Export / Import
+function buildBackupTimestamp() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+async function handleExportArchiveBackup() {
+  if (exporting.value || exportingJson.value) return
   exporting.value = true
+  try {
+    const { blob } = await api.exportBackupArchive()
+    triggerBlobDownload(blob, `catpapadog-navpanel-backup-${buildBackupTimestamp()}.zip`)
+    emit('notify', { text: '已导出完整备份包（含配置、图标与壁纸）', type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '导出完整备份失败', type: 'error' })
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function handleExportJsonBackup() {
+  if (exporting.value || exportingJson.value) return
+  exportingJson.value = true
   try {
     const data = await api.exportBackup()
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json;charset=utf-8',
     })
-    const url = URL.createObjectURL(blob)
-    const now = new Date()
-    const pad = (n) => String(n).padStart(2, '0')
-    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `catpapadog-navpanel-backup-${stamp}.json`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
-    emit('notify', { text: '已导出 JSON 备份文件', type: 'success' })
+    triggerBlobDownload(blob, `catpapadog-navpanel-backup-${buildBackupTimestamp()}.json`)
+    emit('notify', { text: '已导出纯 JSON 配置文件', type: 'success' })
   } catch (err) {
-    emit('notify', { text: err.message || '导出备份失败', type: 'error' })
+    emit('notify', { text: err.message || '导出 JSON 失败', type: 'error' })
   } finally {
-    exporting.value = false
+    exportingJson.value = false
   }
+}
+
+async function isZipArchiveFile(file) {
+  if ((file.name || '').toLowerCase().endsWith('.zip')) {
+    return true
+  }
+  try {
+    const header = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+    if (header.length >= 4 && header[0] === 0x50 && header[1] === 0x4b) {
+      const pair = (header[2] << 8) | header[3]
+      return pair === 0x0304 || pair === 0x0506 || pair === 0x0708
+    }
+  } catch {
+    // fall back to extension check
+  }
+  return false
 }
 
 function parseBackupJsonText(rawText) {
@@ -354,7 +394,7 @@ function parseBackupJsonText(rawText) {
   }
 }
 
-function handleImportFileChange(e) {
+async function handleImportFileChange(e) {
   const file = e.target.files?.[0]
   if (importInputRef.value) importInputRef.value.value = ''
   if (!file) return
@@ -363,8 +403,38 @@ function handleImportFileChange(e) {
   importSuccess.value = ''
   pendingImport.value = null
 
+  if (file.size === 0) {
+    importError.value = '所选备份文件为空'
+    emit('notify', { text: importError.value, type: 'error' })
+    return
+  }
+
+  if (await isZipArchiveFile(file)) {
+    if (!props.open) return
+    if (file.size > MAX_ARCHIVE_UPLOAD_BYTES) {
+      importError.value = '完整备份包大小不能超过 100MB'
+      emit('notify', { text: importError.value, type: 'error' })
+      return
+    }
+    pendingImport.value = {
+      kind: 'archive',
+      file,
+      fileName: file.name,
+      fileSize: file.size,
+    }
+    return
+  }
+
+  if (!props.open) return
+  if (file.size > MAX_JSON_UPLOAD_BYTES) {
+    importError.value = 'JSON 备份文件过大（不能超过 16MB），若为完整备份请选择 .zip 文件'
+    emit('notify', { text: importError.value, type: 'error' })
+    return
+  }
+
   const reader = new FileReader()
   reader.onload = () => {
+    if (!props.open) return
     try {
       const parsed = parseBackupJsonText(reader.result)
       if (
@@ -378,6 +448,7 @@ function handleImportFileChange(e) {
         return
       }
       pendingImport.value = {
+        kind: 'json',
         fileName: file.name,
         payload: {
           version: parsed.version ?? 1,
@@ -393,21 +464,38 @@ function handleImportFileChange(e) {
       emit('notify', { text: 'JSON 解析失败，请检查文件格式', type: 'error' })
     }
   }
+  reader.onerror = () => {
+    if (!props.open) return
+    importError.value = '读取本地备份文件失败，请重试'
+    emit('notify', { text: importError.value, type: 'error' })
+  }
   reader.readAsText(file, 'utf-8')
 }
 
 async function confirmImportBackup() {
-  if (!pendingImport.value || importing.value) return
+  const currentPending = pendingImport.value
+  if (!currentPending || importing.value) return
   importing.value = true
   importError.value = ''
   importSuccess.value = ''
-  const targetFileName = pendingImport.value.fileName
+  const targetFileName = currentPending.fileName
   try {
-    const res = await api.importBackup(pendingImport.value.payload)
+    let summary = ''
+    if (currentPending.kind === 'archive') {
+      const res = await api.importBackupArchive(currentPending.file)
+      const details = [`${res.groups ?? 0} 个分类`, `${res.items ?? 0} 张卡片`]
+      if ((res.icons_restored ?? 0) > 0) details.push(`${res.icons_restored} 个图标`)
+      if ((res.wallpapers_restored ?? 0) > 0) details.push(`${res.wallpapers_restored} 张壁纸`)
+      const skippedNote =
+        (res.skipped_files ?? 0) > 0 ? `（跳过 ${res.skipped_files} 个非标准文件）` : ''
+      summary = `已恢复完整备份「${targetFileName}」：${details.join('、')}${skippedNote}`
+    } else {
+      const res = await api.importBackup(currentPending.payload)
+      summary = `已恢复 JSON 备份「${targetFileName}」：${res.groups ?? 0} 个分类、${res.items ?? 0} 张卡片`
+    }
     pendingImport.value = null
-    const summary = `已恢复备份「${targetFileName}」：${res.groups ?? 0} 个分类、${res.items ?? 0} 张卡片`
     importSuccess.value = summary
-    emit('updated', { reloadMetrics: true })
+    emit('updated', { reloadMetrics: true, reloadAssets: true })
     fetchOrphanStorage()
     emit('notify', {
       text: summary,
@@ -487,7 +575,7 @@ async function handleCleanupOrphanIcons() {
             面板设置
           </h2>
           <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            管理分类、显示密度与 JSON 备份恢复
+            管理分类、双地址与完整备份恢复
           </p>
         </div>
         <button
@@ -841,7 +929,7 @@ async function handleCleanupOrphanIcons() {
           </p>
         </section>
 
-        <!-- Section 3: JSON Backup & Restore -->
+        <!-- Section 3: Full ZIP & Legacy JSON Backup / Restore -->
         <section class="space-y-3 pb-2">
           <h3 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
             数据备份与恢复
@@ -851,13 +939,13 @@ async function handleCleanupOrphanIcons() {
             class="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] space-y-3"
           >
             <p class="text-[11.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              导出包含全部分类、服务卡片与站点配置的 JSON 文件；导入将在单个事务中原子恢复，异常自动回滚。
+              默认导出包含全部分类、卡片、配置、本地图标与屏保壁纸的完整 ZIP 备份包；导入同时兼容 <span class="font-mono">.zip</span> 完整备份与旧版 <span class="font-mono">.json</span> 配置，异常自动回滚。
             </p>
 
             <input
               ref="importInputRef"
               type="file"
-              accept=".json,application/json"
+              accept=".zip,.json,application/zip,application/x-zip-compressed,application/json"
               class="hidden"
               @change="handleImportFileChange"
             />
@@ -865,24 +953,37 @@ async function handleCleanupOrphanIcons() {
             <div class="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                :disabled="exporting"
-                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
-                @click="handleExportBackup"
+                :disabled="exporting || exportingJson"
+                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
+                @click="handleExportArchiveBackup"
               >
                 <Loader2 v-if="exporting" class="w-3.5 h-3.5 animate-spin" />
                 <Download v-else class="w-3.5 h-3.5 text-blue-500" />
-                <span>导出 JSON</span>
+                <span>导出完整备份</span>
               </button>
 
               <button
                 type="button"
                 :disabled="importing"
-                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
+                class="h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.12] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer bento-focus"
                 @click="importInputRef?.click()"
               >
                 <Loader2 v-if="importing" class="w-3.5 h-3.5 animate-spin" />
                 <Upload v-else class="w-3.5 h-3.5 text-emerald-500" />
-                <span>导入 JSON</span>
+                <span>导入备份</span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
+              <span>支持 .zip 完整包与 .json 配置</span>
+              <button
+                type="button"
+                :disabled="exporting || exportingJson"
+                class="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:underline disabled:opacity-50 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                @click="handleExportJsonBackup"
+              >
+                <Loader2 v-if="exportingJson" class="w-3 h-3 animate-spin" />
+                <span>仅导出纯 JSON</span>
               </button>
             </div>
 
@@ -911,14 +1012,20 @@ async function handleCleanupOrphanIcons() {
               class="p-3 rounded-xl bg-amber-500/[0.09] border border-amber-500/25 space-y-2.5"
             >
               <div class="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                即将用 <span class="font-mono font-medium">{{ pendingImport.fileName }}</span> 覆盖现有数据（含
-                <span class="font-semibold">{{ pendingImport.groupCount }}</span> 个分类、
-                <span class="font-semibold">{{ pendingImport.itemCount }}</span> 个服务）。
+                <template v-if="pendingImport.kind === 'archive'">
+                  即将用完整备份包 <span class="font-mono font-medium">{{ pendingImport.fileName }}</span>（{{ formatBytes(pendingImport.fileSize) }}）覆盖现有数据，并同步恢复本地图标与屏保壁纸。
+                </template>
+                <template v-else>
+                  即将用 <span class="font-mono font-medium">{{ pendingImport.fileName }}</span> 覆盖现有数据（含
+                  <span class="font-semibold">{{ pendingImport.groupCount }}</span> 个分类、
+                  <span class="font-semibold">{{ pendingImport.itemCount }}</span> 个服务；纯 JSON 不包含图标与壁纸文件）。
+                </template>
               </div>
               <div class="flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  class="h-7 px-2.5 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  :disabled="importing"
+                  class="h-7 px-2.5 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 transition-colors cursor-pointer"
                   @click="pendingImport = null"
                 >
                   取消
@@ -926,7 +1033,7 @@ async function handleCleanupOrphanIcons() {
                 <button
                   type="button"
                   :disabled="importing"
-                  class="h-7 px-3 rounded-lg text-[11px] font-medium bg-amber-500 text-white hover:bg-amber-600 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  class="h-7 px-3 rounded-lg text-[11px] font-medium bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-60 inline-flex items-center gap-1 transition-colors cursor-pointer"
                   @click="confirmImportBackup"
                 >
                   <Loader2 v-if="importing" class="w-3 h-3 animate-spin" />

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
 import { AlertCircle, CheckCircle2, Info, LayoutGrid, Plus, SearchX } from 'lucide-vue-next'
 import { api } from './api'
@@ -66,6 +66,8 @@ const {
 
 const probeMap = ref({})
 const loading = ref(true)
+const assetVersion = ref(0)
+provide('assetVersion', assetVersion)
 
 const activeGroupId = ref('all')
 const searchQuery = ref('')
@@ -485,8 +487,11 @@ async function handleItemSaved() {
   showToast(editingItem.value ? '卡片已更新' : '已添加新卡片', 'success')
 }
 
-async function handleSettingsUpdated({ reloadMetrics = false } = {}) {
+async function handleSettingsUpdated({ reloadMetrics = false, reloadAssets = false } = {}) {
   await loadCoreData()
+  if (reloadAssets) {
+    assetVersion.value += 1
+  }
   if (reloadMetrics) {
     loadSystemMetrics(true)
   }
