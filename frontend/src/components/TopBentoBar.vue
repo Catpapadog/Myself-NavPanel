@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Check,
+  Maximize2,
   Moon,
   Pencil,
   Search,
@@ -24,21 +25,27 @@ const emit = defineEmits([
   'toggle-theme',
   'open-settings',
   'toggle-edit',
+  'open-clock',
 ])
 
 const searchInputRef = ref(null)
 const now = ref(new Date())
 let clockTimer = null
 
-const formattedHourMin = computed(() => {
-  const d = now.value
-  const h = String(d.getHours()).padStart(2, '0')
-  const m = String(d.getMinutes()).padStart(2, '0')
-  return `${h}:${m}`
+const formattedHours = computed(() => {
+  return String(now.value.getHours()).padStart(2, '0')
+})
+
+const formattedMinutes = computed(() => {
+  return String(now.value.getMinutes()).padStart(2, '0')
 })
 
 const formattedSeconds = computed(() => {
   return String(now.value.getSeconds()).padStart(2, '0')
+})
+
+const formattedTime = computed(() => {
+  return `${formattedHours.value}:${formattedMinutes.value}:${formattedSeconds.value}`
 })
 
 const formattedDate = computed(() => {
@@ -58,7 +65,9 @@ function handleKeydown(e) {
     activeTag === 'textarea' ||
     activeTag === 'select' ||
     document.activeElement?.isContentEditable
-  const hasModalOpen = Boolean(document.querySelector('dialog[open]'))
+  const hasModalOpen = Boolean(
+    document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+  )
 
   if (e.key === '/' && !isTyping && !hasModalOpen) {
     e.preventDefault()
@@ -97,11 +106,18 @@ onBeforeUnmount(() => {
 
 <template>
   <header class="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-    <!-- Card 1: Brand Title + Minimal Digital Clock (+ Mobile Actions) -->
+    <!-- Card 1: Brand Title + Minimal Digital Clock (Click for Fullscreen Clock Screensaver) (+ Mobile Actions) -->
     <div
-      class="bento-surface rounded-2xl px-4 py-3.5 sm:py-3.5 sm:min-h-[92px] flex items-center justify-between sm:justify-center gap-3"
+      class="bento-surface bento-card-interactive group/clock relative rounded-2xl px-4 py-3.5 sm:py-3.5 sm:min-h-[92px] flex items-center justify-between sm:justify-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-blue-500/60"
+      title="点击进入全屏电子时钟屏保"
+      @click="emit('open-clock')"
     >
-      <div class="flex flex-col items-start sm:items-center gap-1.5 min-w-0">
+      <button
+        type="button"
+        class="flex flex-col items-start sm:items-center gap-1.5 min-w-0 flex-1 sm:w-full text-left sm:text-center cursor-pointer rounded-xl focus:outline-none"
+        aria-label="进入全屏电子时钟屏保"
+        @click.stop="emit('open-clock')"
+      >
         <div class="flex items-center gap-1.5 max-w-full leading-snug">
           <span
             class="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_6px_rgba(59,130,246,0.7)] shrink-0"
@@ -112,22 +128,32 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div class="flex items-baseline gap-0.5 tabular-nums leading-[1.1]">
-          <span class="text-[22px] sm:text-[23px] font-semibold tracking-tight text-slate-900 dark:text-white">
-            {{ formattedHourMin }}
-          </span>
-          <span class="text-xs font-medium text-slate-400 dark:text-slate-500">
-            :{{ formattedSeconds }}
-          </span>
-        </div>
+        <time
+          :datetime="formattedTime"
+          class="inline-flex items-center text-[22px] sm:text-[23px] font-semibold tracking-tight tabular-nums leading-[1.1] text-slate-900 dark:text-white group-hover/clock:text-blue-600 dark:group-hover/clock:text-blue-400 transition-colors"
+        >
+          <span>{{ formattedHours }}</span>
+          <span class="inline-flex items-center mx-[0.03em] -translate-y-[0.06em]">:</span>
+          <span>{{ formattedMinutes }}</span>
+          <span class="inline-flex items-center mx-[0.03em] -translate-y-[0.06em]">:</span>
+          <span>{{ formattedSeconds }}</span>
+        </time>
 
         <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
           {{ formattedDate }}
         </div>
-      </div>
+      </button>
+
+      <!-- Subtle Fullscreen Hint Badge (Desktop Hover) -->
+      <span
+        class="hidden sm:flex items-center justify-center w-6 h-6 rounded-lg absolute top-2.5 right-2.5 text-slate-400 dark:text-slate-500 opacity-0 group-hover/clock:opacity-100 group-hover/clock:text-blue-500 dark:group-hover/clock:text-blue-400 bg-slate-100/80 dark:bg-white/[0.06] transition-all pointer-events-none"
+        aria-hidden="true"
+      >
+        <Maximize2 class="w-3 h-3" />
+      </span>
 
       <!-- Mobile Action Buttons (hidden on sm+) -->
-      <div class="flex sm:hidden items-center gap-1.5 shrink-0">
+      <div class="flex sm:hidden items-center gap-1.5 shrink-0" @click.stop>
         <button
           type="button"
           class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
@@ -171,7 +197,7 @@ onBeforeUnmount(() => {
       class="bento-surface rounded-2xl px-3.5 py-3 sm:px-5 sm:py-3 sm:min-h-[92px] sm:col-span-2 md:col-span-3 lg:col-span-4 min-w-0 flex items-center justify-between gap-3 sm:gap-4"
     >
       <!-- Center: Smart Search Box -->
-      <div class="relative flex-1 min-w-0 sm:max-w-[460px] group/search">
+      <div class="relative flex-1 min-w-0 group/search">
         <Search
           class="w-4 h-4 text-slate-400 dark:text-slate-500 group-focus-within/search:text-blue-500 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
         />

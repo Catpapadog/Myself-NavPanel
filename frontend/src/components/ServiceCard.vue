@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="relative h-full"
+    class="group/card group-card relative h-full"
     :class="[!preview ? 'sortable-item' : '', gridSpanClass]"
     :data-id="item.id"
   >
@@ -557,6 +557,18 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </a>
+
+    <!-- Hover Quick-Edit Button (Normal Mode Only) -->
+    <button
+      v-if="!editMode && !preview"
+      type="button"
+      class="absolute top-2 right-2 z-10 w-7 h-7 rounded-xl flex items-center justify-center bg-white/92 dark:bg-[#1E1E25]/92 border border-black/[0.08] dark:border-white/[0.12] text-slate-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-500/35 shadow-sm backdrop-blur-md opacity-0 scale-95 pointer-events-none group-hover/card:opacity-100 group-hover/card:scale-100 group-hover/card:pointer-events-auto group-hover/card:motion-safe:-translate-y-0.5 focus-visible:opacity-100 focus-visible:scale-100 focus-visible:pointer-events-auto transition-all duration-150 cursor-pointer bento-focus"
+      title="修改卡片信息"
+      aria-label="修改卡片信息"
+      @click="handleEditClick"
+    >
+      <Pencil class="w-3.5 h-3.5" />
+    </button>
 
     <!-- Edit Mode Toolbar (Non-overlapping across all 4 Bento sizes) -->
     <div

@@ -10,6 +10,7 @@ import {
   Database,
   Download,
   Files,
+  FileText,
   Film,
   FolderOpen,
   Gauge,
@@ -73,8 +74,13 @@ export const ICON_MAP = Object.fromEntries(
   ICON_LIST.map((item) => [item.key, item.component])
 )
 
+const ICON_ALIASES = {
+  Code: Code2,
+  FileText,
+}
+
 export function getLucideIcon(name) {
-  return ICON_MAP[name] || Globe
+  return ICON_MAP[name] || ICON_ALIASES[name] || Globe
 }
 
 export const PRESET_COLORS = [

@@ -254,18 +254,30 @@ onBeforeUnmount(() => {
           </h3>
         </div>
 
-        <button
-          v-if="!editMode"
-          type="button"
-          class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors shrink-0 bento-focus"
-          :class="preview ? 'pointer-events-none opacity-65' : 'cursor-pointer'"
-          :tabindex="preview ? -1 : undefined"
-          title="手动刷新系统状态"
-          aria-label="手动刷新系统状态"
-          @click="handleManualRefresh"
-        >
-          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshing }" />
-        </button>
+        <div v-if="!editMode" class="flex items-center gap-0.5 shrink-0">
+          <button
+            v-if="!preview"
+            type="button"
+            class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-150 cursor-pointer bento-focus"
+            title="修改组件信息"
+            aria-label="修改组件信息"
+            @click="handleEditClick"
+          >
+            <Pencil class="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors shrink-0 bento-focus"
+            :class="preview ? 'pointer-events-none opacity-65' : 'cursor-pointer'"
+            :tabindex="preview ? -1 : undefined"
+            title="手动刷新系统状态"
+            aria-label="手动刷新系统状态"
+            @click="handleManualRefresh"
+          >
+            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshing }" />
+          </button>
+        </div>
       </div>
 
       <!-- Middle Section: CPU / Memory / Disk Progress Bars -->

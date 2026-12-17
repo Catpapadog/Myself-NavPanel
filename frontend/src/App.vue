@@ -8,6 +8,7 @@ import ServiceCard from './components/ServiceCard.vue'
 import WidgetStatsCard from './components/WidgetStatsCard.vue'
 import ItemModal from './components/ItemModal.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
+import ClockScreensaver from './components/ClockScreensaver.vue'
 
 const groups = ref([])
 const items = ref([])
@@ -16,6 +17,7 @@ const settings = ref({
   theme: 'dark',
   density: 'compact',
   search_engine: 'https://www.google.com/search?q=',
+  clock_screensaver: '',
 })
 
 const probeMap = ref({})
@@ -29,19 +31,38 @@ const itemModalOpen = ref(false)
 const editingItem = ref(null)
 const modalDefaultGroupId = ref(undefined)
 const settingsDrawerOpen = ref(false)
+const clockScreensaverOpen = ref(false)
 
 const toast = ref(null)
+const toastRef = ref(null)
 let toastTimer = null
 
 const gridRefs = new Map()
 const sortableInstances = new Map()
 
+function syncToastPopover(visible) {
+  const el = toastRef.value
+  if (!el || typeof el.showPopover !== 'function') return
+  try {
+    if (visible) {
+      if (el.matches(':popover-open')) el.hidePopover()
+      el.showPopover()
+    } else if (el.matches(':popover-open')) {
+      el.hidePopover()
+    }
+  } catch {
+    // Graceful fallback to fixed z-index positioning
+  }
+}
+
 function showToast(text, type = 'info') {
   toast.value = { text, type }
+  nextTick(() => syncToastPopover(true))
   if (toastTimer) window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => {
+    syncToastPopover(false)
     toast.value = null
-  }, 2600)
+  }, 2800)
 }
 
 function applyTheme(theme) {
@@ -338,6 +359,15 @@ async function handleSettingsUpdated({ reloadMetrics = false } = {}) {
   }
 }
 
+async function handleSaveClockConfig(serializedConfig) {
+  settings.value = { ...settings.value, clock_screensaver: serializedConfig }
+  try {
+    await api.updateSettings({ clock_screensaver: serializedConfig })
+  } catch (err) {
+    showToast(err.message || '屏保设置保存失败', 'error')
+  }
+}
+
 onMounted(async () => {
   await loadCoreData()
   loadSystemMetrics(false)
@@ -366,6 +396,7 @@ onBeforeUnmount(() => {
         @toggle-theme="handleToggleTheme"
         @open-settings="settingsDrawerOpen = true"
         @toggle-edit="editMode = !editMode"
+        @open-clock="clockScreensaverOpen = true"
       />
 
       <!-- Category Pill Bar -->
@@ -612,31 +643,47 @@ onBeforeUnmount(() => {
       @notify="({ text, type }) => showToast(text, type)"
     />
 
-    <!-- Toast Notification -->
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0 translate-y-2 scale-95"
-      enter-to-class="opacity-100 translate-y-0 scale-100"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100 translate-y-0 scale-100"
-      leave-to-class="opacity-0 translate-y-2 scale-95"
+    <!-- Fullscreen Digital Clock Screensaver -->
+    <ClockScreensaver
+      :open="clockScreensaverOpen"
+      :site-title="settings.site_title"
+      :raw-config="settings.clock_screensaver"
+      @close="clockScreensaverOpen = false"
+      @save-config="handleSaveClockConfig"
+      @notify="({ text, type }) => showToast(text, type)"
+    />
+
+    <!-- Toast Notification (Top-layer via popover="manual" so it stays visible above modal dialogs) -->
+    <div
+      ref="toastRef"
+      popover="manual"
+      role="status"
+      aria-live="polite"
+      class="bento-toast pointer-events-none"
     >
-      <div
-        v-if="toast"
-        role="status"
-        aria-live="polite"
-        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md"
-        :class="
-          toast.type === 'error'
-            ? 'bg-red-500/95 text-white border-red-400/30'
-            : 'bg-slate-900/92 dark:bg-[#1E1E26]/95 text-white border-white/10'
-        "
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 translate-y-2 scale-95"
+        enter-to-class="opacity-100 translate-y-0 scale-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 translate-y-0 scale-100"
+        leave-to-class="opacity-0 translate-y-2 scale-95"
       >
-        <AlertCircle v-if="toast.type === 'error'" class="w-3.5 h-3.5 text-white shrink-0" />
-        <CheckCircle2 v-else-if="toast.type === 'success'" class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-        <Info v-else class="w-3.5 h-3.5 text-blue-400 shrink-0" />
-        <span>{{ toast.text }}</span>
-      </div>
-    </Transition>
+        <div
+          v-if="toast"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md whitespace-nowrap"
+          :class="
+            toast.type === 'error'
+              ? 'bg-red-500/95 text-white border-red-400/30'
+              : 'bg-slate-900/92 dark:bg-[#1E1E26]/95 text-white border-white/10'
+          "
+        >
+          <AlertCircle v-if="toast.type === 'error'" class="w-3.5 h-3.5 text-white shrink-0" />
+          <CheckCircle2 v-else-if="toast.type === 'success'" class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <Info v-else class="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          <span>{{ toast.text }}</span>
+        </div>
+      </Transition>
+    </div>
   </div>
 </template>

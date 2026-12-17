@@ -63,4 +63,12 @@ export const api = {
     formData.append('file', file)
     return request('/api/system/upload-icon', { method: 'POST', body: formData })
   },
+  listWallpapers: () => request('/api/system/wallpapers'),
+  uploadWallpaper: (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request('/api/system/upload-wallpaper', { method: 'POST', body: formData })
+  },
+  deleteWallpaper: (filename) =>
+    request(`/api/system/wallpapers/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
 }

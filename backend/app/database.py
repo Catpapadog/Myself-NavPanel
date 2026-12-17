@@ -11,6 +11,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "density": "compact",
     "show_stats": "true",
     "search_engine": "https://www.google.com/search?q=",
+    "clock_screensaver": '{"style":"flip","wallpaperType":"preset","wallpaperPreset":"aurora","wallpaperUrl":"","overlayOpacity":32,"backgroundBlur":0,"use24Hour":true,"showSeconds":true,"showDate":true,"showSiteBadge":true,"clockScale":"lg","accentColor":"#FFFFFF","burnInProtection":false,"keepAwake":true}',
 }
 
 SEED_GROUPS = [

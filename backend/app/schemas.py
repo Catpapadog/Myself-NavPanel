@@ -1,3 +1,4 @@
+import json
 from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -138,6 +139,10 @@ class BackupItem(BaseModel):
                 normalized["card_type"] = "service"
             if normalized.get("widget_config") is None:
                 normalized["widget_config"] = "{}"
+            elif isinstance(normalized.get("widget_config"), dict):
+                normalized["widget_config"] = json.dumps(
+                    normalized["widget_config"], ensure_ascii=False
+                )
             if normalized.get("url") is None:
                 normalized["url"] = ""
             return normalized

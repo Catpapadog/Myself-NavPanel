@@ -11,7 +11,7 @@ import httpx
 import psutil
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
-from app.config import ICONS_DIR, MONITOR_DISK_PATH, ensure_directories
+from app.config import ICONS_DIR, MONITOR_DISK_PATH, WALLPAPERS_DIR, ensure_directories
 from app.database import get_db
 from app.schemas import FetchIconRequest
 
@@ -28,6 +28,10 @@ _disk_cache_value: tuple[Optional[float], Optional[float]] = (None, None)
 
 MAX_ICON_BYTES = 2 * 1024 * 1024  # 2MB
 ALLOWED_ICON_EXTS = {"png", "jpg", "jpeg", "webp", "svg", "ico"}
+
+MAX_WALLPAPER_BYTES = 15 * 1024 * 1024  # 15MB
+ALLOWED_WALLPAPER_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "avif"}
+SAFE_WALLPAPER_NAME_RE = re.compile(r"^[a-f0-9]{32}\.(png|jpg|webp|gif|avif)$")
 
 CONTENT_TYPE_EXT_MAP = {
     "image/png": "png",
@@ -342,3 +346,103 @@ async def upload_icon(file: UploadFile = File(...)):
     target_path.write_bytes(data)
 
     return {"icon_url": f"/uploads/icons/{saved_name}"}
+
+
+def _detect_wallpaper_magic_ext(data: bytes) -> Optional[str]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis", b"mif1"):
+        return "avif"
+    return None
+
+
+@router.get("/wallpapers")
+async def list_wallpapers():
+    ensure_directories()
+    items = []
+    for path in WALLPAPERS_DIR.iterdir():
+        if not path.is_file():
+            continue
+        if not SAFE_WALLPAPER_NAME_RE.match(path.name):
+            continue
+        stat = path.stat()
+        items.append(
+            {
+                "filename": path.name,
+                "url": f"/uploads/wallpapers/{path.name}",
+                "size": stat.st_size,
+                "updated_at": stat.st_mtime,
+            }
+        )
+    items.sort(key=lambda entry: entry["updated_at"], reverse=True)
+    return {"items": items}
+
+
+@router.post("/upload-wallpaper")
+async def upload_wallpaper(file: UploadFile = File(...)):
+    filename = file.filename or ""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in ALLOWED_WALLPAPER_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail="仅支持 png / jpg / jpeg / webp / gif / avif 格式壁纸",
+        )
+
+    # Read at most MAX_WALLPAPER_BYTES + 1 bytes to prevent memory exhaustion on huge uploads
+    chunks: list[bytes] = []
+    total_size = 0
+    chunk_size = 1024 * 1024  # 1MB chunks
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_WALLPAPER_BYTES:
+            raise HTTPException(status_code=400, detail="壁纸文件大小不能超过 15MB")
+        chunks.append(chunk)
+
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+
+    detected_ext = _detect_wallpaper_magic_ext(data)
+    if not detected_ext:
+        raise HTTPException(
+            status_code=400,
+            detail="壁纸文件内容无效或已损坏，请上传有效的图片文件",
+        )
+
+    ensure_directories()
+    digest = hashlib.md5(data).hexdigest()
+    saved_name = f"{digest}.{detected_ext}"
+    target_path = WALLPAPERS_DIR / saved_name
+    target_path.write_bytes(data)
+
+    return {
+        "filename": saved_name,
+        "wallpaper_url": f"/uploads/wallpapers/{saved_name}",
+    }
+
+
+@router.delete("/wallpapers/{filename}")
+async def delete_wallpaper(filename: str):
+    if not SAFE_WALLPAPER_NAME_RE.match(filename):
+        raise HTTPException(status_code=400, detail="无效的壁纸文件名")
+
+    ensure_directories()
+    target_path = (WALLPAPERS_DIR / filename).resolve()
+    try:
+        target_path.relative_to(WALLPAPERS_DIR.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="无效的壁纸路径") from exc
+
+    if target_path.is_file():
+        target_path.unlink()
+
+    return {"ok": True}

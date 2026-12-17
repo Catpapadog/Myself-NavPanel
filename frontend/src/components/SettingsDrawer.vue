@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  CheckCircle2,
   Download,
   FolderPlus,
   Loader2,
@@ -55,6 +56,8 @@ let deleteConfirmTimer = null
 const exporting = ref(false)
 const importing = ref(false)
 const pendingImport = ref(null)
+const importError = ref('')
+const importSuccess = ref('')
 
 // Feature detection for top-layer exit animation fallback (Firefox / Safari)
 let supportsDisplayTransition
@@ -143,6 +146,8 @@ function resetTransientStates() {
   editingGroupName.value = ''
   confirmingDeleteId.value = null
   pendingImport.value = null
+  importError.value = ''
+  importSuccess.value = ''
   if (deleteConfirmTimer) {
     window.clearTimeout(deleteConfirmTimer)
     deleteConfirmTimer = null
@@ -336,22 +341,64 @@ async function handleExportBackup() {
   }
 }
 
+function parseBackupJsonText(rawText) {
+  const cleaned = String(rawText || '').replace(/^\uFEFF/, '').trim()
+  if (!cleaned) {
+    throw new Error('文件内容为空')
+  }
+
+  try {
+    return JSON.parse(cleaned)
+  } catch (directErr) {
+    // Tolerate AI-copied markdown code fences or trailing citation markers (e.g. ```json ... ```[cite: 8])
+    let candidate = cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```[\s\S]*$/i, '')
+      .trim()
+
+    if (candidate !== cleaned) {
+      try {
+        return JSON.parse(candidate)
+      } catch {
+        // fall through to brace extraction
+      }
+    }
+
+    const firstBrace = candidate.indexOf('{')
+    const lastBrace = candidate.lastIndexOf('}')
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(candidate.slice(firstBrace, lastBrace + 1))
+      } catch {
+        // rethrow original syntax error below
+      }
+    }
+
+    throw directErr
+  }
+}
+
 function handleImportFileChange(e) {
   const file = e.target.files?.[0]
   if (importInputRef.value) importInputRef.value.value = ''
   if (!file) return
 
+  importError.value = ''
+  importSuccess.value = ''
+  pendingImport.value = null
+
   const reader = new FileReader()
   reader.onload = () => {
     try {
-      const parsed = JSON.parse(String(reader.result || ''))
+      const parsed = parseBackupJsonText(reader.result)
       if (
         !parsed ||
         typeof parsed !== 'object' ||
         !Array.isArray(parsed.groups) ||
         !Array.isArray(parsed.items)
       ) {
-        emit('notify', { text: '无效的 BentoNAS 备份 JSON 文件', type: 'error' })
+        importError.value = '无效的 BentoNAS 备份 JSON 文件（缺少 groups 或 items 数组）'
+        emit('notify', { text: importError.value, type: 'error' })
         return
       }
       pendingImport.value = {
@@ -365,7 +412,8 @@ function handleImportFileChange(e) {
         groupCount: parsed.groups.length,
         itemCount: parsed.items.length,
       }
-    } catch {
+    } catch (err) {
+      importError.value = `JSON 解析失败：${err.message || '请检查文件格式是否包含多余字符'}`
       emit('notify', { text: 'JSON 解析失败，请检查文件格式', type: 'error' })
     }
   }
@@ -375,16 +423,22 @@ function handleImportFileChange(e) {
 async function confirmImportBackup() {
   if (!pendingImport.value || importing.value) return
   importing.value = true
+  importError.value = ''
+  importSuccess.value = ''
+  const targetFileName = pendingImport.value.fileName
   try {
     const res = await api.importBackup(pendingImport.value.payload)
     pendingImport.value = null
+    const summary = `已恢复备份「${targetFileName}」：${res.groups ?? 0} 个分类、${res.items ?? 0} 张卡片`
+    importSuccess.value = summary
     emit('updated', { reloadMetrics: true })
     emit('notify', {
-      text: `已恢复备份：${res.groups ?? 0} 个分类、${res.items ?? 0} 个服务`,
+      text: summary,
       type: 'success',
     })
   } catch (err) {
-    emit('notify', { text: err.message || '导入备份失败', type: 'error' })
+    importError.value = err.message || '导入备份失败'
+    emit('notify', { text: importError.value, type: 'error' })
   } finally {
     importing.value = false
   }
@@ -730,6 +784,25 @@ onBeforeUnmount(() => {
                 <Upload v-else class="w-3.5 h-3.5 text-emerald-500" />
                 <span>导入 JSON</span>
               </button>
+            </div>
+
+            <!-- Inline Import Success Banner (Visible inside top-layer dialog) -->
+            <div
+              v-if="importSuccess"
+              role="status"
+              class="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed"
+            >
+              <CheckCircle2 class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <span>{{ importSuccess }}</span>
+            </div>
+
+            <!-- Inline Import Error Banner (Visible inside top-layer dialog) -->
+            <div
+              v-if="importError"
+              role="alert"
+              class="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400 leading-relaxed break-all"
+            >
+              {{ importError }}
             </div>
 
             <!-- Inline Import Confirmation Banner -->

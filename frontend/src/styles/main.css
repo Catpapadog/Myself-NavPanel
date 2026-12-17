@@ -69,14 +69,16 @@ html.dark .bento-surface {
   @apply transition-[transform,box-shadow,border-color,background-color] duration-200 ease-out;
 }
 
-.bento-card-interactive:hover {
+.bento-card-interactive:hover,
+.group-card:hover > .bento-card-interactive {
   @apply border-black/[0.11] dark:border-white/[0.15];
   box-shadow:
     0 10px 26px -10px rgba(15, 23, 42, 0.11),
     0 2px 6px -2px rgba(15, 23, 42, 0.05);
 }
 
-html.dark .bento-card-interactive:hover {
+html.dark .bento-card-interactive:hover,
+html.dark .group-card:hover > .bento-card-interactive {
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
     0 12px 30px -12px rgba(0, 0, 0, 0.72),
@@ -84,7 +86,8 @@ html.dark .bento-card-interactive:hover {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bento-card-interactive:hover {
+  .bento-card-interactive:hover,
+  .group-card:hover > .bento-card-interactive {
     transform: translateY(-2px);
   }
 }
@@ -244,6 +247,21 @@ dialog.bento-drawer[open]:not([data-closing])::backdrop {
   @apply ring-2 ring-blue-500/45 rounded-2xl;
 }
 
+/* Top-layer toast container (renders above modal <dialog> & ::backdrop via popover="manual") */
+.bento-toast {
+  position: fixed;
+  inset: auto;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  z-index: 60;
+}
+
 /* Native <progress> styling for system widget metrics */
 progress.bento-progress {
   display: block;
@@ -304,5 +322,116 @@ progress.bento-progress::-moz-progress-bar {
 
   ::-webkit-scrollbar-thumb:hover {
     background: var(--bento-scrollbar-thumb-hover);
+  }
+}
+
+/* =====================================================================
+   Fullscreen Clock Screensaver Ambient Wallpapers & Animations
+   ===================================================================== */
+@keyframes clockAuroraDrift {
+  0%,
+  100% {
+    background-position: 0% 50%, 100% 50%, 50% 50%;
+  }
+  50% {
+    background-position: 100% 25%, 0% 75%, 50% 50%;
+  }
+}
+
+@keyframes clockColonPulse {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.clock-bg-oled {
+  background: #040406;
+}
+
+.clock-bg-aurora {
+  background-color: #070b17;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 22% 24%, rgba(56, 189, 248, 0.38), transparent 62%),
+    radial-gradient(ellipse 62% 55% at 78% 76%, rgba(139, 92, 246, 0.4), transparent 64%),
+    radial-gradient(ellipse 52% 45% at 62% 20%, rgba(16, 185, 129, 0.2), transparent 60%),
+    linear-gradient(135deg, #060914 0%, #0d1428 52%, #110d24 100%);
+  background-size: 160% 160%, 160% 160%, 140% 140%, 100% 100%;
+  animation: clockAuroraDrift 24s ease-in-out infinite;
+}
+
+.clock-bg-sunset {
+  background-color: #160912;
+  background-image:
+    radial-gradient(ellipse 70% 58% at 24% 28%, rgba(251, 146, 60, 0.42), transparent 62%),
+    radial-gradient(ellipse 65% 58% at 78% 74%, rgba(236, 72, 153, 0.34), transparent 64%),
+    radial-gradient(ellipse 52% 48% at 50% 88%, rgba(99, 102, 241, 0.26), transparent 60%),
+    linear-gradient(145deg, #160912 0%, #27101f 50%, #10091a 100%);
+  background-size: 155% 155%, 155% 155%, 140% 140%, 100% 100%;
+  animation: clockAuroraDrift 26s ease-in-out infinite;
+}
+
+.clock-bg-ocean {
+  background-color: #04101a;
+  background-image:
+    radial-gradient(ellipse 66% 56% at 25% 22%, rgba(14, 165, 233, 0.36), transparent 62%),
+    radial-gradient(ellipse 62% 56% at 76% 78%, rgba(20, 184, 166, 0.32), transparent 64%),
+    linear-gradient(150deg, #030e18 0%, #072030 52%, #030b14 100%);
+  background-size: 155% 155%, 155% 155%, 100% 100%;
+  animation: clockAuroraDrift 28s ease-in-out infinite;
+}
+
+.clock-bg-forest {
+  background-color: #05100b;
+  background-image:
+    radial-gradient(ellipse 66% 56% at 24% 28%, rgba(16, 185, 129, 0.32), transparent 62%),
+    radial-gradient(ellipse 62% 54% at 78% 72%, rgba(132, 204, 22, 0.2), transparent 62%),
+    linear-gradient(145deg, #05110c 0%, #0b1e16 54%, #050b08 100%);
+  background-size: 155% 155%, 155% 155%, 100% 100%;
+  animation: clockAuroraDrift 30s ease-in-out infinite;
+}
+
+.clock-bg-nebula {
+  background-color: #060611;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    radial-gradient(ellipse 68% 55% at 50% 25%, rgba(99, 102, 241, 0.34), transparent 64%),
+    radial-gradient(ellipse 56% 48% at 80% 80%, rgba(236, 72, 153, 0.22), transparent 62%);
+  background-size: 84px 84px, 52px 52px, 100% 100%, 100% 100%;
+  background-position: 0 0, 26px 26px, 50% 50%, 50% 50%;
+}
+
+.clock-bg-grid {
+  background-color: #0a0c10;
+  background-image:
+    radial-gradient(ellipse 75% 55% at 50% 0%, rgba(59, 130, 246, 0.16), transparent 65%),
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+
+.clock-bg-paper {
+  background-color: #f4f1ea;
+  background-image:
+    radial-gradient(ellipse 72% 55% at 22% 18%, rgba(255, 255, 255, 0.9), transparent 65%),
+    radial-gradient(ellipse 62% 52% at 80% 82%, rgba(214, 206, 192, 0.45), transparent 65%),
+    linear-gradient(145deg, #f7f4ee 0%, #ebe6dc 100%);
+}
+
+.clock-colon-pulse {
+  animation: clockColonPulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-bg-aurora,
+  .clock-bg-sunset,
+  .clock-bg-ocean,
+  .clock-bg-forest,
+  .clock-colon-pulse {
+    animation: none;
   }
 }
