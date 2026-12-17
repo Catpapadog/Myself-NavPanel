@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
+  Globe,
+  Home,
   Maximize2,
   Moon,
   Pencil,
@@ -18,12 +20,16 @@ const props = defineProps({
   theme: { type: String, default: 'dark' },
   editMode: { type: Boolean, default: false },
   paused: { type: Boolean, default: false },
+  networkMode: { type: String, default: 'lan' },
+  isAutoNetwork: { type: Boolean, default: true },
+  effectiveRemoteHost: { type: String, default: '' },
 })
 
 const emit = defineEmits([
   'update:searchQuery',
   'submit-search',
   'toggle-theme',
+  'toggle-network-mode',
   'open-settings',
   'toggle-edit',
   'open-clock',
@@ -58,6 +64,16 @@ const formattedDate = computed(() => {
 })
 
 const hasQuery = computed(() => props.searchQuery.trim().length > 0)
+const isRemoteMode = computed(() => props.networkMode === 'remote')
+
+const networkModeTitle = computed(() => {
+  const sourceLabel = props.isAutoNetwork ? '自动识别' : '手动切换'
+  if (isRemoteMode.value) {
+    const hostHint = props.effectiveRemoteHost ? ` · 目标 ${props.effectiveRemoteHost}` : ''
+    return `当前：远程 / Tailscale 模式（${sourceLabel}${hostHint}），点击切回内网模式`
+  }
+  return `当前：局域网内网模式（${sourceLabel}），点击切换为远程 / Tailscale 模式`
+})
 
 function handleKeydown(e) {
   const activeTag = document.activeElement?.tagName?.toLowerCase()
@@ -189,10 +205,25 @@ onBeforeUnmount(() => {
       </span>
 
       <!-- Mobile Action Buttons (hidden on sm+) -->
-      <div class="flex sm:hidden items-center gap-1.5 shrink-0" @click.stop>
+      <div class="flex sm:hidden items-center gap-1 shrink-0" @click.stop>
         <button
           type="button"
-          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+          class="w-8 h-8 rounded-xl flex items-center justify-center transition-colors cursor-pointer bento-focus"
+          :class="
+            isRemoteMode
+              ? 'bg-emerald-500/[0.14] text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+              : 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10'
+          "
+          :title="networkModeTitle"
+          :aria-label="isRemoteMode ? '当前远程模式，点击切换内网模式' : '当前内网模式，点击切换远程模式'"
+          @click="emit('toggle-network-mode')"
+        >
+          <Globe v-if="isRemoteMode" class="w-4 h-4" />
+          <Home v-else class="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
           title="面板设置"
           aria-label="打开面板设置"
           @click="emit('open-settings')"
@@ -201,7 +232,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
           :title="theme === 'dark' ? '切换浅色模式' : '切换深色模式'"
           aria-label="切换深浅色主题"
           @click="emit('toggle-theme')"
@@ -211,7 +242,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="h-9 px-2.5 rounded-xl flex items-center justify-center gap-1 text-xs font-medium transition-all cursor-pointer bento-focus"
+          class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-xs font-medium transition-all cursor-pointer bento-focus"
           :class="
             editMode
               ? 'bg-blue-500 text-white shadow-[0_2px_10px_-2px_rgba(59,130,246,0.55)]'
@@ -281,6 +312,24 @@ onBeforeUnmount(() => {
 
       <!-- Right (Desktop): Action Buttons -->
       <div class="hidden sm:flex items-center gap-2 shrink-0">
+        <!-- Network Mode Toggle (LAN / Remote Tailscale) -->
+        <button
+          type="button"
+          class="h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer bento-focus"
+          :class="
+            isRemoteMode
+              ? 'bg-emerald-500/[0.12] border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/[0.18]'
+              : 'bg-slate-100/70 dark:bg-white/[0.035] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white'
+          "
+          :title="networkModeTitle"
+          :aria-label="isRemoteMode ? '当前远程模式，点击切换内网模式' : '当前内网模式，点击切换远程模式'"
+          @click="emit('toggle-network-mode')"
+        >
+          <Globe v-if="isRemoteMode" class="w-3.5 h-3.5" />
+          <Home v-else class="w-3.5 h-3.5" />
+          <span>{{ isRemoteMode ? '远程' : '内网' }}</span>
+        </button>
+
         <!-- Settings Drawer Trigger -->
         <button
           type="button"

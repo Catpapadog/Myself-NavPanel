@@ -4,6 +4,7 @@ import { Activity, Download, Globe, Loader2, Upload, X } from 'lucide-vue-next'
 import { api } from '../api'
 import { useTopLayerDialog } from '../composables/useTopLayerDialog'
 import { ICON_LIST, ICON_MAP, PRESET_COLORS, getLucideIcon } from '../utils/icons'
+import { isSafeHttpUrl } from '../utils/networkMode'
 import { REFRESH_INTERVAL_OPTIONS, parseStatsWidgetConfig } from '../utils/widgetConfig'
 import ServiceCard from './ServiceCard.vue'
 import WidgetStatsCard from './WidgetStatsCard.vue'
@@ -29,6 +30,7 @@ const form = reactive({
   title: '',
   subtitle: '',
   url: '',
+  alt_url: '',
   group_id: null,
   icon_type: 'lucide',
   lucide_icon: 'Server',
@@ -128,15 +130,6 @@ function normalizeUrlInput(raw) {
   return trimmed
 }
 
-function isValidHttpUrl(urlStr) {
-  try {
-    const parsed = new URL(urlStr)
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
-  } catch {
-    return false
-  }
-}
-
 function resetForm() {
   errorMsg.value = ''
   if (props.item) {
@@ -149,6 +142,7 @@ function resetForm() {
     form.title = props.item.title || (itemType === 'widget_stats' ? '系统状态' : '')
     form.subtitle = props.item.subtitle || ''
     form.url = props.item.url || ''
+    form.alt_url = itemType === 'widget_stats' ? '' : (props.item.alt_url || '')
     form.group_id = props.item.group_id ?? null
     form.icon_type = isLocal ? 'local' : 'lucide'
     form.lucide_icon = !isLocal && ICON_MAP[rawVal] ? rawVal : 'Globe'
@@ -163,6 +157,7 @@ function resetForm() {
     form.title = ''
     form.subtitle = ''
     form.url = ''
+    form.alt_url = ''
     form.group_id =
       props.defaultGroupId !== undefined
         ? props.defaultGroupId
@@ -181,7 +176,7 @@ function resetForm() {
 async function handleFetchIcon() {
   errorMsg.value = ''
   const normalizedUrl = normalizeUrlInput(form.url)
-  if (!normalizedUrl || !isValidHttpUrl(normalizedUrl)) {
+  if (!normalizedUrl || !isSafeHttpUrl(normalizedUrl)) {
     errorMsg.value = '请先填写有效的 http/https 服务地址再抓取图标'
     return
   }
@@ -231,6 +226,7 @@ async function handleSubmit() {
       title: form.title.trim(),
       subtitle: '',
       url: '',
+      alt_url: '',
       group_id: form.group_id === '' ? null : form.group_id,
       icon_type: 'lucide',
       icon_value: 'Activity',
@@ -242,11 +238,21 @@ async function handleSubmit() {
     }
   } else {
     const normalizedUrl = normalizeUrlInput(form.url)
-    if (!normalizedUrl || !isValidHttpUrl(normalizedUrl)) {
+    if (!normalizedUrl || !isSafeHttpUrl(normalizedUrl)) {
       errorMsg.value = '请填写有效的 http/https 服务地址'
       return
     }
     form.url = normalizedUrl
+
+    let normalizedAltUrl = ''
+    if (form.alt_url.trim()) {
+      normalizedAltUrl = normalizeUrlInput(form.alt_url)
+      if (!isSafeHttpUrl(normalizedAltUrl)) {
+        errorMsg.value = '请填写有效的 http/https 远程地址，或留空自动跟随全局映射'
+        return
+      }
+      form.alt_url = normalizedAltUrl
+    }
 
     if (form.icon_type === 'local' && !form.local_icon.trim()) {
       errorMsg.value = '请先上传本地图标、抓取 Favicon，或切换为内置图标'
@@ -263,6 +269,7 @@ async function handleSubmit() {
       title: form.title.trim(),
       subtitle: form.subtitle.trim(),
       url: normalizedUrl,
+      alt_url: normalizedAltUrl,
       group_id: form.group_id === '' ? null : form.group_id,
       icon_type: form.icon_type,
       icon_value: resolvedIconValue,
@@ -534,6 +541,22 @@ async function handleSubmit() {
           <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
             建议填写 NAS 局域网 IP（如 <code class="font-mono text-slate-700 dark:text-slate-300">http://192.168.1.10:8096</code>），请勿填写 <code class="font-mono">localhost</code>，避免 Docker 容器探活指向自身。
           </p>
+        </div>
+
+        <!-- Optional Remote / Tailscale Override URL -->
+        <div>
+          <label for="item-alt-url" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+            远程 / Tailscale 地址
+            <span class="font-normal text-slate-400 dark:text-slate-500">（可选，特例覆盖）</span>
+          </label>
+          <input
+            id="item-alt-url"
+            v-model="form.alt_url"
+            type="text"
+            inputmode="url"
+            placeholder="留空自动跟随全局远程映射（如 https://... 或 http://100.x.x.x:端口）"
+            class="w-full h-9 px-3 rounded-xl text-sm font-mono bg-slate-100/80 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+          />
         </div>
 
         <!-- Group & Card Size -->

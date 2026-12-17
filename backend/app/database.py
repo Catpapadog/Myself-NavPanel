@@ -11,6 +11,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "density": "compact",
     "show_stats": "true",
     "search_engine": "https://www.google.com/search?q=",
+    "lan_host": "",
+    "remote_host": "",
     "clock_screensaver": '{"style":"flip","wallpaperType":"preset","wallpaperPreset":"aurora","wallpaperUrl":"","overlayOpacity":32,"backgroundBlur":0,"use24Hour":true,"showSeconds":true,"showDate":true,"showSiteBadge":true,"clockScale":"lg","accentColor":"#FFFFFF","burnInProtection":false,"keepAwake":true}',
 }
 
@@ -67,6 +69,7 @@ async def init_db() -> None:
                 title TEXT NOT NULL,
                 subtitle TEXT DEFAULT '',
                 url TEXT NOT NULL DEFAULT '',
+                alt_url TEXT DEFAULT '',
                 icon_type TEXT DEFAULT 'lucide',
                 icon_value TEXT DEFAULT 'Globe',
                 icon_color TEXT DEFAULT '#3B82F6',
@@ -90,6 +93,10 @@ async def init_db() -> None:
         if "widget_config" not in item_columns:
             await db.execute(
                 "ALTER TABLE items ADD COLUMN widget_config TEXT DEFAULT '{}'"
+            )
+        if "alt_url" not in item_columns:
+            await db.execute(
+                "ALTER TABLE items ADD COLUMN alt_url TEXT DEFAULT ''"
             )
         await db.execute(
             """

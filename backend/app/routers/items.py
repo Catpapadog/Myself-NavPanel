@@ -17,8 +17,8 @@ router = APIRouter(prefix="/api/items", tags=["items"])
 
 
 ITEM_SELECT_COLUMNS = (
-    "id, group_id, title, subtitle, url, icon_type, icon_value, "
-    "icon_color, size, sort_order, check_status, open_in_new_tab, "
+    "id, group_id, title, subtitle, url, COALESCE(alt_url, '') AS alt_url, "
+    "icon_type, icon_value, icon_color, size, sort_order, check_status, open_in_new_tab, "
     "COALESCE(card_type, 'service') AS card_type, "
     "COALESCE(widget_config, '{}') AS widget_config"
 )
@@ -77,16 +77,17 @@ async def create_item(payload: ItemCreate):
         cur = await db.execute(
             """
             INSERT INTO items (
-                group_id, title, subtitle, url, icon_type, icon_value,
+                group_id, title, subtitle, url, alt_url, icon_type, icon_value,
                 icon_color, size, sort_order, check_status, open_in_new_tab,
                 card_type, widget_config
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.group_id,
                 payload.title,
                 payload.subtitle,
                 payload.url,
+                payload.alt_url,
                 payload.icon_type,
                 payload.icon_value,
                 payload.icon_color,
@@ -200,9 +201,13 @@ async def update_item(item_id: int, payload: ItemUpdate):
                 raise HTTPException(status_code=422, detail="服务卡片的访问地址不能为空")
             try:
                 validate_http_url(merged["url"].strip())
+                if (merged.get("alt_url") or "").strip():
+                    validate_http_url(merged["alt_url"].strip(), "远程访问地址")
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+            merged["alt_url"] = (merged.get("alt_url") or "").strip()
         else:
+            merged["alt_url"] = ""
             merged["check_status"] = 0
 
         if merged.get("icon_type") == "local":
@@ -214,7 +219,7 @@ async def update_item(item_id: int, payload: ItemUpdate):
         await db.execute(
             """
             UPDATE items
-            SET group_id = ?, title = ?, subtitle = ?, url = ?, icon_type = ?,
+            SET group_id = ?, title = ?, subtitle = ?, url = ?, alt_url = ?, icon_type = ?,
                 icon_value = ?, icon_color = ?, size = ?, sort_order = ?,
                 check_status = ?, open_in_new_tab = ?, card_type = ?, widget_config = ?
             WHERE id = ?
@@ -224,6 +229,7 @@ async def update_item(item_id: int, payload: ItemUpdate):
                 merged["title"],
                 merged["subtitle"],
                 merged["url"],
+                merged["alt_url"],
                 merged["icon_type"],
                 merged["icon_value"],
                 merged["icon_color"],

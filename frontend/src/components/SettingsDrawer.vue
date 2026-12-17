@@ -1,5 +1,5 @@
 <script setup>
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +17,7 @@ import {
 import { api } from '../api'
 import { useConfirmAction } from '../composables/useConfirmAction'
 import { useTopLayerDialog } from '../composables/useTopLayerDialog'
+import { isLanOrLocalHost, isTailscaleHost, normalizeHost } from '../utils/networkMode'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -41,9 +42,31 @@ const localSettings = reactive({
   site_title: 'BentoNAS',
   density: 'compact',
   search_engine: 'https://www.google.com/search?q=',
+  lan_host: '',
+  remote_host: '',
 })
 
 const savingSettings = ref(false)
+const savingNetworkSettings = ref(false)
+
+const currentBrowserHost =
+  typeof window !== 'undefined' ? normalizeHost(window.location.hostname) : ''
+const canFillCurrentAsLan = computed(
+  () =>
+    Boolean(currentBrowserHost) &&
+    currentBrowserHost !== 'localhost' &&
+    currentBrowserHost !== '127.0.0.1' &&
+    currentBrowserHost !== '::1' &&
+    isLanOrLocalHost(currentBrowserHost)
+)
+const canFillCurrentAsRemote = computed(
+  () =>
+    Boolean(currentBrowserHost) &&
+    currentBrowserHost !== 'localhost' &&
+    currentBrowserHost !== '127.0.0.1' &&
+    currentBrowserHost !== '::1' &&
+    (isTailscaleHost(currentBrowserHost) || !isLanOrLocalHost(currentBrowserHost))
+)
 
 // Group management state
 const newGroupName = ref('')
@@ -76,6 +99,8 @@ function syncFromProps() {
   localSettings.density = props.settings.density === 'comfortable' ? 'comfortable' : 'compact'
   localSettings.search_engine =
     props.settings.search_engine || 'https://www.google.com/search?q='
+  localSettings.lan_host = props.settings.lan_host || ''
+  localSettings.remote_host = props.settings.remote_host || ''
 }
 
 function resetTransientStates() {
@@ -148,6 +173,36 @@ async function handleSaveGeneralSettings() {
     emit('notify', { text: err.message || '保存设置失败', type: 'error' })
   } finally {
     savingSettings.value = false
+  }
+}
+
+async function handleSaveNetworkSettings() {
+  savingNetworkSettings.value = true
+  try {
+    const cleanedLan = localSettings.lan_host.trim() ? normalizeHost(localSettings.lan_host) : ''
+    const cleanedRemote = localSettings.remote_host.trim()
+      ? normalizeHost(localSettings.remote_host)
+      : ''
+    if (localSettings.lan_host.trim() && !cleanedLan) {
+      emit('notify', { text: '内网主机地址格式无效，请填写有效 IP 或域名', type: 'error' })
+      return
+    }
+    if (localSettings.remote_host.trim() && !cleanedRemote) {
+      emit('notify', { text: '远程主机地址格式无效，请填写有效 IP 或域名', type: 'error' })
+      return
+    }
+    await api.updateSettings({
+      lan_host: cleanedLan,
+      remote_host: cleanedRemote,
+    })
+    localSettings.lan_host = cleanedLan
+    localSettings.remote_host = cleanedRemote
+    emit('updated', { reloadMetrics: false })
+    emit('notify', { text: '双地址映射配置已保存', type: 'success' })
+  } catch (err) {
+    emit('notify', { text: err.message || '保存双地址配置失败', type: 'error' })
+  } finally {
+    savingNetworkSettings.value = false
   }
 }
 
@@ -555,6 +610,91 @@ async function handleCleanupOrphanIcons() {
               >
                 <Loader2 v-if="savingSettings" class="w-3.5 h-3.5 animate-spin" />
                 <span>保存站点与搜索配置</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Section 1.5: Dual-Address / Tailscale Network Mapping -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              双地址与远程访问
+            </h3>
+            <span class="text-[11px] text-slate-400 dark:text-slate-500">
+              Tailscale / 异地自动切换
+            </span>
+          </div>
+
+          <form
+            class="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] space-y-3"
+            @submit.prevent="handleSaveNetworkSettings"
+          >
+            <p class="text-[11.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              填写群晖内网 IP 后，远程模式下所有匹配该 IP 的卡片将自动替换为远程 / Tailscale 主机并保留原端口；个别特殊服务可在卡片内单独覆盖。
+            </p>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label
+                  for="setting-lan-host"
+                  class="text-xs font-medium text-slate-600 dark:text-slate-300"
+                >
+                  NAS 内网主机 / IP
+                </label>
+                <button
+                  v-if="canFillCurrentAsLan"
+                  type="button"
+                  class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  @click="localSettings.lan_host = currentBrowserHost"
+                >
+                  填入当前 ({{ currentBrowserHost }})
+                </button>
+              </div>
+              <input
+                id="setting-lan-host"
+                v-model="localSettings.lan_host"
+                type="text"
+                placeholder="例如 192.168.1.10"
+                class="w-full h-9 px-3 rounded-xl text-xs font-mono bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label
+                  for="setting-remote-host"
+                  class="text-xs font-medium text-slate-600 dark:text-slate-300"
+                >
+                  远程 / Tailscale 主机
+                  <span class="font-normal text-slate-400 dark:text-slate-500">（可选）</span>
+                </label>
+                <button
+                  v-if="canFillCurrentAsRemote"
+                  type="button"
+                  class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                  @click="localSettings.remote_host = currentBrowserHost"
+                >
+                  填入当前 ({{ currentBrowserHost }})
+                </button>
+              </div>
+              <input
+                id="setting-remote-host"
+                v-model="localSettings.remote_host"
+                type="text"
+                placeholder="留空则自动跟随当前浏览器访问地址（如 100.x.x.x）"
+                class="w-full h-9 px-3 rounded-xl text-xs font-mono bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
+              />
+            </div>
+
+            <div class="flex justify-end">
+              <button
+                type="submit"
+                :disabled="savingNetworkSettings"
+                class="h-8 px-3.5 rounded-xl text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-60 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer bento-focus"
+              >
+                <Loader2 v-if="savingNetworkSettings" class="w-3.5 h-3.5 animate-spin" />
+                <span>保存双地址配置</span>
               </button>
             </div>
           </form>

@@ -1,4 +1,6 @@
+import ipaddress
 import json
+import re
 from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
 
@@ -34,6 +36,43 @@ def validate_local_icon_value(raw_value: str) -> str:
     return validate_http_url(raw_value, "本地图标地址")
 
 
+HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+
+
+def normalize_host_input(raw_host: str, field_label: str = "主机地址") -> str:
+    trimmed = raw_host.strip()
+    if not trimmed:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in trimmed):
+        raise ValueError(f"{field_label}包含非法控制字符")
+
+    candidate = trimmed
+    if "://" not in candidate:
+        if not candidate.startswith("[") and candidate.count(":") >= 2:
+            candidate = f"http://[{candidate}]"
+        else:
+            candidate = f"http://{candidate}"
+
+    try:
+        parsed = urlparse(candidate)
+        host = (parsed.hostname or "").strip().lower()
+    except ValueError as exc:
+        raise ValueError(f"{field_label}格式无效，请填写有效的 IP 或域名") from exc
+
+    if not host or any(ch.isspace() for ch in host):
+        raise ValueError(f"{field_label}格式无效，请填写有效的 IP 或域名")
+
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+
+    if ".." in host or not HOST_LABEL_RE.match(host):
+        raise ValueError(f"{field_label}格式无效，请填写有效的 IP 或域名")
+    return host
+
+
 class GroupCreate(BaseModel):
     name: NonEmptyGroupName
     sort_order: Optional[int] = None
@@ -60,6 +99,7 @@ class ItemCreate(BaseModel):
     title: NonEmptyTitle
     subtitle: TrimmedSubtitle = ""
     url: OptionalUrl = ""
+    alt_url: OptionalUrl = ""
     icon_type: Literal["lucide", "local"] = "lucide"
     icon_value: TrimmedIconValue = "Globe"
     icon_color: TrimmedColor = "#3B82F6"
@@ -76,9 +116,14 @@ class ItemCreate(BaseModel):
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
             validate_http_url(self.url)
+            if self.alt_url:
+                validate_http_url(self.alt_url, "远程访问地址")
         else:
             if self.url:
                 validate_http_url(self.url)
+            if self.alt_url:
+                validate_http_url(self.alt_url, "远程访问地址")
+            self.alt_url = ""
             self.check_status = 0
         if self.icon_type == "local":
             validate_local_icon_value(self.icon_value)
@@ -90,6 +135,7 @@ class ItemUpdate(BaseModel):
     title: Optional[NonEmptyTitle] = None
     subtitle: Optional[TrimmedSubtitle] = None
     url: Optional[OptionalUrl] = None
+    alt_url: Optional[OptionalUrl] = None
     icon_type: Optional[Literal["lucide", "local"]] = None
     icon_value: Optional[TrimmedIconValue] = None
     icon_color: Optional[TrimmedColor] = None
@@ -104,10 +150,13 @@ class ItemUpdate(BaseModel):
     def validate_card_type_rules(self) -> "ItemUpdate":
         if self.url is not None and self.url:
             validate_http_url(self.url)
+        if self.alt_url is not None and self.alt_url:
+            validate_http_url(self.alt_url, "远程访问地址")
         if self.card_type == "service":
             if self.url is not None and not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
         elif self.card_type is not None:
+            self.alt_url = ""
             self.check_status = 0
         if self.icon_type == "local" and self.icon_value is not None:
             validate_local_icon_value(self.icon_value)
@@ -120,6 +169,7 @@ class ItemOut(BaseModel):
     title: str
     subtitle: str
     url: str = ""
+    alt_url: str = ""
     icon_type: str
     icon_value: str
     icon_color: str
@@ -153,6 +203,7 @@ class BackupItem(BaseModel):
     title: NonEmptyTitle
     subtitle: TrimmedSubtitle = ""
     url: OptionalUrl = ""
+    alt_url: OptionalUrl = ""
     icon_type: Literal["lucide", "local"] = "lucide"
     icon_value: TrimmedIconValue = "Globe"
     icon_color: TrimmedColor = "#3B82F6"
@@ -178,6 +229,8 @@ class BackupItem(BaseModel):
                 )
             if normalized.get("url") is None:
                 normalized["url"] = ""
+            if normalized.get("alt_url") is None:
+                normalized["alt_url"] = ""
             return normalized
         return data
 
@@ -187,9 +240,14 @@ class BackupItem(BaseModel):
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
             validate_http_url(self.url)
+            if self.alt_url:
+                validate_http_url(self.alt_url, "远程访问地址")
         else:
             if self.url:
                 validate_http_url(self.url)
+            if self.alt_url:
+                validate_http_url(self.alt_url, "远程访问地址")
+            self.alt_url = ""
             self.check_status = 0
         if self.icon_type == "local":
             validate_local_icon_value(self.icon_value)

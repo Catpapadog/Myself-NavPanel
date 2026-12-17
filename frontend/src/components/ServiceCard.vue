@@ -14,6 +14,7 @@ const SIZE_LABELS = {
 
 const props = defineProps({
   item: { type: Object, required: true },
+  resolvedUrl: { type: String, default: '' },
   editMode: { type: Boolean, default: false },
   online: { default: null },
   isTopMatch: { type: Boolean, default: false },
@@ -22,17 +23,24 @@ const props = defineProps({
 
 const emit = defineEmits(['edit', 'delete', 'toggle-size'])
 
+const effectiveUrl = computed(() => (props.resolvedUrl || props.item.url || '').trim())
+
+const parsedEffectiveUrl = computed(() => {
+  const raw = effectiveUrl.value
+  if (!raw) return null
+  try {
+    return new URL(raw)
+  } catch {
+    return null
+  }
+})
+
 const safeHref = computed(() => {
   if (props.preview) return undefined
-  const raw = (props.item.url || '').trim()
-  if (!raw) return undefined
-  try {
-    const parsed = new URL(raw)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.href
-    }
-  } catch {
-    return undefined
+  const parsed = parsedEffectiveUrl.value
+  if (!parsed) return undefined
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    return parsed.href
   }
   return undefined
 })
@@ -117,13 +125,8 @@ const iconDockStyle = computed(() => {
 })
 
 const hostnameHint = computed(() => {
-  if (!props.item.url) return ''
-  try {
-    const u = new URL(props.item.url)
-    return u.host
-  } catch {
-    return props.item.url
-  }
+  if (!effectiveUrl.value) return ''
+  return parsedEffectiveUrl.value?.host || effectiveUrl.value
 })
 
 function handleEditClick(e) {

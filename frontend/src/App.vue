@@ -6,6 +6,8 @@ import { api } from './api'
 import TopBentoBar from './components/TopBentoBar.vue'
 import ServiceCard from './components/ServiceCard.vue'
 import WidgetStatsCard from './components/WidgetStatsCard.vue'
+import { useNetworkMode } from './composables/useNetworkMode'
+import { isSafeHttpUrl } from './utils/networkMode'
 
 function createLazyComponent(loader, onLoadFail) {
   return defineAsyncComponent({
@@ -49,8 +51,18 @@ const settings = ref({
   theme: 'dark',
   density: 'compact',
   search_engine: 'https://www.google.com/search?q=',
+  lan_host: '',
+  remote_host: '',
   clock_screensaver: '',
 })
+
+const {
+  networkMode,
+  isAutoDetected: isAutoNetwork,
+  effectiveRemoteHost,
+  getResolvedUrl,
+  toggleNetworkMode,
+} = useNetworkMode({ settings, items })
 
 const probeMap = ref({})
 const loading = ref(true)
@@ -110,15 +122,6 @@ function applyTheme(theme) {
   }
 }
 
-function isSafeHttpUrl(rawUrl) {
-  try {
-    const parsed = new URL(String(rawUrl || '').trim())
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 const isCompact = computed(() => settings.value.density !== 'comfortable')
 
 const normalizedQuery = computed(() => searchQuery.value.trim().toLowerCase())
@@ -143,10 +146,13 @@ const filteredItems = computed(() => {
       }
     }
     if (!q) return true
+    const resolved = getResolvedUrl(item)
     return (
       (item.title || '').toLowerCase().includes(q) ||
       (item.subtitle || '').toLowerCase().includes(q) ||
-      (item.url || '').toLowerCase().includes(q)
+      (item.url || '').toLowerCase().includes(q) ||
+      (item.alt_url || '').toLowerCase().includes(q) ||
+      resolved.toLowerCase().includes(q)
     )
   })
 })
@@ -205,7 +211,7 @@ const topMatchItem = computed(() => {
   if (!normalizedQuery.value) return null
   for (const section of groupedSections.value) {
     const match = section.items.find(
-      (item) => (item.card_type || 'service') === 'service' && isSafeHttpUrl(item.url)
+      (item) => (item.card_type || 'service') === 'service' && isSafeHttpUrl(getResolvedUrl(item))
     )
     if (match) return match
   }
@@ -376,19 +382,17 @@ function handleSmartSearch({ forceWeb }) {
   const q = searchQuery.value.trim()
   if (!q) return
 
-  if (
-    !forceWeb &&
-    topMatchItem.value &&
-    (topMatchItem.value.card_type || 'service') === 'service' &&
-    isSafeHttpUrl(topMatchItem.value.url)
-  ) {
+  if (!forceWeb && topMatchItem.value && (topMatchItem.value.card_type || 'service') === 'service') {
     const target = topMatchItem.value
-    if (target.open_in_new_tab) {
-      window.open(target.url, '_blank', 'noopener,noreferrer')
-    } else {
-      window.location.href = target.url
+    const targetUrl = getResolvedUrl(target)
+    if (isSafeHttpUrl(targetUrl)) {
+      if (target.open_in_new_tab) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer')
+      } else {
+        window.location.href = targetUrl
+      }
+      return
     }
-    return
   }
 
   const rawEngine = (settings.value.search_engine || '').trim()
@@ -406,6 +410,23 @@ async function handleToggleTheme() {
     await api.updateSettings({ theme: nextTheme })
   } catch {
     // ignore
+  }
+}
+
+function handleToggleNetworkMode() {
+  const nextMode = toggleNetworkMode()
+  if (nextMode === 'remote') {
+    const hasGlobalMapping = Boolean(settings.value.lan_host && effectiveRemoteHost.value)
+    const hasAnyAltUrl = items.value.some((it) => Boolean((it.alt_url || '').trim()))
+    if (!hasGlobalMapping && !hasAnyAltUrl) {
+      showToast('已切换远程模式（可在设置中配置 NAS 内网与远程主机）', 'info')
+    } else if (effectiveRemoteHost.value) {
+      showToast(`已切换为远程模式（${effectiveRemoteHost.value}）`, 'success')
+    } else {
+      showToast('已切换为远程模式', 'success')
+    }
+  } else {
+    showToast('已切换为局域网内网模式', 'info')
   }
 }
 
@@ -505,8 +526,12 @@ onBeforeUnmount(() => {
         :theme="settings.theme"
         :edit-mode="editMode"
         :paused="clockScreensaverOpen"
+        :network-mode="networkMode"
+        :is-auto-network="isAutoNetwork"
+        :effective-remote-host="effectiveRemoteHost"
         @submit-search="handleSmartSearch"
         @toggle-theme="handleToggleTheme"
+        @toggle-network-mode="handleToggleNetworkMode"
         @open-settings="openSettingsDrawer"
         @toggle-edit="editMode = !editMode"
         @open-clock="openClockScreensaver"
@@ -666,6 +691,7 @@ onBeforeUnmount(() => {
                 <ServiceCard
                   v-else
                   :item="item"
+                  :resolved-url="getResolvedUrl(item)"
                   :edit-mode="editMode"
                   :online="
                     item.check_status === 1 && Object.prototype.hasOwnProperty.call(probeMap, String(item.id))

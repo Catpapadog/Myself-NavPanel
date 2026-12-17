@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.database import DEFAULT_SETTINGS, get_db
 from app.routers.system import invalidate_probe_cache
-from app.schemas import BackupPayload, SettingValue, validate_http_url
+from app.schemas import BackupPayload, SettingValue, normalize_host_input, validate_http_url
 
 router = APIRouter(tags=["settings"])
 
@@ -27,6 +27,12 @@ def _validate_setting_entry(key: str, value: str) -> str:
             return DEFAULT_SETTINGS["search_engine"]
         try:
             return validate_http_url(trimmed, "搜索引擎地址")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if key in ("lan_host", "remote_host"):
+        label = "内网主机地址" if key == "lan_host" else "远程主机地址"
+        try:
+            return normalize_host_input(value, label)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return value
@@ -81,8 +87,8 @@ async def export_backup():
 
         async with db.execute(
             """
-            SELECT id, group_id, title, subtitle, url, icon_type, icon_value,
-                   icon_color, size, sort_order, check_status, open_in_new_tab,
+            SELECT id, group_id, title, subtitle, url, COALESCE(alt_url, '') AS alt_url,
+                   icon_type, icon_value, icon_color, size, sort_order, check_status, open_in_new_tab,
                    COALESCE(card_type, 'service') AS card_type,
                    COALESCE(widget_config, '{}') AS widget_config
             FROM items ORDER BY sort_order ASC, id ASC
@@ -126,10 +132,10 @@ async def import_backup(payload: BackupPayload):
                     await db.execute(
                         """
                         INSERT INTO items (
-                            id, group_id, title, subtitle, url, icon_type, icon_value,
+                            id, group_id, title, subtitle, url, alt_url, icon_type, icon_value,
                             icon_color, size, sort_order, check_status, open_in_new_tab,
                             card_type, widget_config
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             item.id,
@@ -137,6 +143,7 @@ async def import_backup(payload: BackupPayload):
                             item.title,
                             item.subtitle,
                             item.url,
+                            item.alt_url,
                             item.icon_type,
                             item.icon_value,
                             item.icon_color,
@@ -152,16 +159,17 @@ async def import_backup(payload: BackupPayload):
                     await db.execute(
                         """
                         INSERT INTO items (
-                            group_id, title, subtitle, url, icon_type, icon_value,
+                            group_id, title, subtitle, url, alt_url, icon_type, icon_value,
                             icon_color, size, sort_order, check_status, open_in_new_tab,
                             card_type, widget_config
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             group_id,
                             item.title,
                             item.subtitle,
                             item.url,
+                            item.alt_url,
                             item.icon_type,
                             item.icon_value,
                             item.icon_color,
