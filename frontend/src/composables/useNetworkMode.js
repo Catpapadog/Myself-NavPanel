@@ -6,7 +6,7 @@ import {
   resolveServiceUrl,
 } from '../utils/networkMode'
 
-const SESSION_OVERRIDE_KEY = 'bentonas-network-mode-override'
+const SESSION_OVERRIDE_KEY = 'catpapadog-navpanel-network-mode-override'
 
 function readSessionOverride() {
   try {

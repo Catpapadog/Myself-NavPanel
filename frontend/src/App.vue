@@ -47,7 +47,7 @@ const ClockScreensaver = createLazyComponent(
 const groups = ref([])
 const items = ref([])
 const settings = ref({
-  site_title: 'BentoNAS',
+  site_title: 'catpapadog-navpanel',
   theme: 'dark',
   density: 'compact',
   search_engine: 'https://www.google.com/search?q=',
@@ -116,7 +116,7 @@ function applyTheme(theme) {
   const isDark = theme !== 'light'
   document.documentElement.classList.toggle('dark', isDark)
   try {
-    localStorage.setItem('bentonas-theme', isDark ? 'dark' : 'light')
+    localStorage.setItem('catpapadog-navpanel-theme', isDark ? 'dark' : 'light')
   } catch {
     // ignore storage quota/privacy mode failures
   }
@@ -352,7 +352,7 @@ async function loadCoreData() {
     items.value = iData
     settings.value = sData
     applyTheme(sData.theme)
-    document.title = sData.site_title || 'BentoNAS'
+    document.title = sData.site_title || 'catpapadog-navpanel'
 
     // If active group no longer exists, reset to all
     if (

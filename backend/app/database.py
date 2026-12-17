@@ -6,7 +6,7 @@ import aiosqlite
 from app.config import DB_PATH, ensure_directories
 
 DEFAULT_SETTINGS: dict[str, str] = {
-    "site_title": "BentoNAS",
+    "site_title": "catpapadog-navpanel",
     "theme": "dark",
     "density": "compact",
     "show_stats": "true",

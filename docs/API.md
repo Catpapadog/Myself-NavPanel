@@ -1,4 +1,4 @@
-# BentoNAS 接口与数据协作文档
+# catpapadog-navpanel 接口与数据协作文档
 
 > 本文档严格依据当前项目源码生成，供后续功能扩展与多人协作直接查阅。
 
@@ -63,7 +63,7 @@
 
 | `key` | 默认 `value` | 业务含义 |
 | --- | --- | --- |
-| `site_title` | `"BentoNAS"` | 站点/面板标题 |
+| `site_title` | `"catpapadog-navpanel"` | 站点/面板标题 |
 | `theme` | `"dark"` | 界面主题（`"dark"` / `"light"`） |
 | `density` | `"compact"` | 卡片布局密度（如 `"compact"` / `"comfortable"`） |
 | `show_stats` | `"true"` | （历史兼容保留键，前端已由独立 `WidgetStatsCard` 网格小组件替代） |
@@ -98,7 +98,7 @@
 
 | Method | 路径 | 用途说明 | 请求参数 / Body 示例 | 返回数据结构示例 | 特殊逻辑 |
 | --- | --- | --- | --- | --- | --- |
-| `GET` | `/api/settings` | 获取全量全局配置 | 无 | `{"site_title": "BentoNAS", "theme": "dark", "density": "compact", "show_stats": "true", "search_engine": "https://www.google.com/search?q="}` | 以 `DEFAULT_SETTINGS` 为底板合并数据库键值，所有 value 均为字符串 |
+| `GET` | `/api/settings` | 获取全量全局配置 | 无 | `{"site_title": "catpapadog-navpanel", "theme": "dark", "density": "compact", "show_stats": "true", "search_engine": "https://www.google.com/search?q="}` | 以 `DEFAULT_SETTINGS` 为底板合并数据库键值，所有 value 均为字符串 |
 | `PUT` | `/api/settings` | 批量更新/新增配置项 | `{"theme": "light", "show_stats": false}`（值可为 `str \| int \| float \| bool`） | 更新后的完整配置对象（结构同 `GET /api/settings`，布尔转为 `"true"` / `"false"`） | 使用 `ON CONFLICT(key) DO UPDATE` 增量写入；异常回滚返回 `500` |
 | `GET` | `/api/backup/export` | 导出全量配置备份 JSON | 无 | `{"version": 1, "exported_at": "2026-12-16T13:30:00+00:00", "groups": [...], "items": [{"id": 1, ..., "card_type": "service", "widget_config": "{}"}], "settings": {...}}` | `exported_at` 为 UTC ISO-8601 时间戳；`items` 完整包含 `card_type` 与 `widget_config` 字段；`settings` 已合并默认项 |
 | `POST` | `/api/backup/import` | 全量导入并覆盖恢复 | `{"version": 1, "groups": [...], "items": [...], "settings": {...}}` | `{"ok": true, "groups": 3, "items": 8}` | 单事务清空并重建 `items`/`groups`/`settings`；兼容旧版无 `card_type`/`widget_config` 备份 JSON（自动回填 `'service'` 与 `'{}'`）；若 `card_type != 'service'` 允许 `url=""` 且强制 `check_status=0`；若 `item.group_id` 不在导入分类中则置 `null`；自动补齐 `DEFAULT_SETTINGS` 并使探活缓存失效；任意异常回滚并返回 `400` |

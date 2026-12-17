@@ -17,7 +17,7 @@ async def lifespan(_app: FastAPI):
 
 ensure_directories()
 
-app = FastAPI(title="BentoNAS API", lifespan=lifespan)
+app = FastAPI(title="catpapadog-navpanel API", lifespan=lifespan)
 
 
 @app.middleware("http")

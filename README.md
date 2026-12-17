@@ -1,14 +1,16 @@
-# BentoNAS
+# catpapadog-navpanel
 
-纯本地、单人自用的极简 Bento（便当盒）风格 NAS 导航面板。无账号登录、无后台轮询（不唤醒 NAS 机械硬盘）、单容器开箱即用。
+纯本地、个人自用的极简 Bento（便当盒）风格 NAS 导航面板。无账号登录、无后台常驻探活轮询（不唤醒 NAS 机械硬盘）、单容器开箱即用。
 
 ## 特性一览
 
-- **紧凑 Bento 网格**：桌面端 5 列自适应网格，支持 `1×1` / `2×1` 卡片尺寸混排与紧凑/舒适密度切换。
+- **多尺寸 Bento 网格**：桌面端 5 列自适应网格，支持 `1×1` / `2×1` / `1×2` / `2×2` 卡片尺寸混排、紧凑/舒适密度切换与独立可拖拽 `1×2` 系统状态监控小组件。
+- **内网 / 远程（Tailscale）双地址自动切换**：配置 NAS 内网 IP 后，出门通过 Tailscale（`100.64.0.0/10`、`*.ts.net`）或远程域名访问面板时自动切换为远程模式并替换主机保留端口，同时支持单卡自定义远程地址覆盖与顶栏一键手动切换。
+- **全屏电子时钟屏保**：内置 6 种时钟样式（机械翻页、极简大字、堆叠海报、瑞士表盘、赛博霓虹、玻璃环表）、内置氛围与自定义上传壁纸、防烧屏微移、Wake Lock 常亮及低功耗自适应休眠调度。
 - **智能搜索**：全局按 `/` 聚焦搜索框，`Esc` 失焦；有本地匹配时 `Enter` 直达首个匹配服务，`Shift + Enter` 强制网页搜索。
-- **平时极简，编辑防误删**：默认隐藏所有管理按钮；开启编辑模式后支持 `sortablejs` 同组拖拽排序、切换尺寸及 3 秒内联二次确认删除。
-- **硬盘休眠友好**：无后台定时轮询任务，仅在页面请求时触发按需异步探活（内置 60 秒内存缓存）。
-- **单文件 SQLite + 事务级 JSON 备份**：默认启用 WAL 模式，支持导出与事务级原子恢复 JSON 备份。
+- **平时极简，编辑防误删**：默认隐藏所有管理按钮；开启编辑模式后支持同组及跨分类拖拽排序、切换尺寸与 3 秒内联二次确认删除。
+- **硬盘休眠友好**：无后台定时探活任务，仅在页面请求时按需异步探活（60 秒缓存 + Singleflight 并发合并）；磁盘容量监控内置 60 秒缓存且支持多存储池自动去重汇总。
+- **单文件 SQLite + 事务级 JSON 备份**：默认 WAL 模式，支持导出与事务级原子恢复 JSON 备份，并内置未引用图标一键清理。
 
 ## 本地开发启动
 
@@ -46,29 +48,59 @@ docker compose up -d --build
 
 部署完成后访问：`http://<你的NAS局域网IP>:8080`
 
-> **提示**：添加服务卡片时建议填写 NAS 局域网 IP（如 `http://192.168.1.10:8096`），不要填写 `localhost`，避免容器内探活指向容器自身。
+> **提示**：添加服务卡片时建议填写 NAS 局域网 IP（如 `http://192.168.1.10:8096`），不要填写 `localhost`，避免容器内探活指向容器自身。如需异地通过 Tailscale 访问，可在「面板设置 → 双地址与远程访问」填写 NAS 内网 IP，出门打开 Tailscale 地址即可自动切换。
 
-## 挂载额外 NAS 磁盘监控示例
+## 挂载 NAS 存储空间监控示例
 
-默认情况下，顶栏状态胶囊监控 `DATA_DIR`（`/data`）所在分区的剩余空间。如需监控群晖/飞牛/Unraid 等 NAS 主存储池（例如 `/volume1`），修改 `docker-compose.yml`：
+默认情况下，系统状态小组件监控 `DATA_DIR`（`/data`）所在分区的剩余空间。如需监控群晖 / 飞牛 / Unraid 等 NAS 的主存储池，可按以下方式修改 `docker-compose.yml`：
+
+### 示例 1：挂载单个存储空间（例如 `/volume1`）
 
 ```yaml
 services:
-  bento-nas:
+  catpapadog-navpanel:
     build: .
-    container_name: bento-nas
+    container_name: catpapadog-navpanel
     restart: unless-stopped
     ports:
       - "8080:8000"
     environment:
       - DATA_DIR=/data
-      - MONITOR_DISK_PATH=/nas-storage
+      - MONITOR_DISK_PATH=/nas-vol1
     volumes:
       - ./data:/data
-      - /volume1:/nas-storage:ro
+      - /volume1:/nas-vol1:ro
 ```
 
-然后重新应用配置：
+### 示例 2：同时挂载两个（或多个）存储空间（例如 `/volume1` 与 `/volume2`）
+
+将多个宿主机存储空间分别以只读（`:ro`）挂载到容器内的不同目录，然后在 `MONITOR_DISK_PATH` 中用**英文逗号 `,`** 分隔多个容器内路径即可：
+
+```yaml
+services:
+  catpapadog-navpanel:
+    build: .
+    container_name: catpapadog-navpanel
+    restart: unless-stopped
+    ports:
+      - "8080:8000"
+    environment:
+      - DATA_DIR=/data
+      # 多个存储空间路径用英文逗号分隔，后端会自动去重同一分区并汇总总可用空间与综合使用率
+      - MONITOR_DISK_PATH=/nas-vol1,/nas-vol2
+    volumes:
+      - ./data:/data
+      - /volume1:/nas-vol1:ro
+      - /volume2:/nas-vol2:ro
+      # 如有第 3 个存储空间可继续追加：
+      # - /volume3:/nas-vol3:ro
+```
+
+> **说明**：
+> - 挂载路径末尾建议保留 `:ro`（只读挂载），更安全且仅用于读取空间统计。
+> - 后端会自动按文件系统设备号去重（避免把同一存储池下的两个子目录重复相加），并内置 60 秒内存缓存，尽量减少对 NAS 机械硬盘休眠的影响。
+
+修改完成后重新应用配置：
 
 ```bash
 docker compose up -d

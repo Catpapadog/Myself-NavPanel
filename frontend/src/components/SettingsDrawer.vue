@@ -39,7 +39,7 @@ const SEARCH_PRESETS = [
 ]
 
 const localSettings = reactive({
-  site_title: 'BentoNAS',
+  site_title: 'catpapadog-navpanel',
   density: 'compact',
   search_engine: 'https://www.google.com/search?q=',
   lan_host: '',
@@ -95,7 +95,7 @@ const orphanIconCount = ref(0)
 const orphanIconBytes = ref(0)
 
 function syncFromProps() {
-  localSettings.site_title = props.settings.site_title || 'BentoNAS'
+  localSettings.site_title = props.settings.site_title || 'catpapadog-navpanel'
   localSettings.density = props.settings.density === 'comfortable' ? 'comfortable' : 'compact'
   localSettings.search_engine =
     props.settings.search_engine || 'https://www.google.com/search?q='
@@ -163,7 +163,7 @@ async function handleSaveGeneralSettings() {
   savingSettings.value = true
   try {
     await api.updateSettings({
-      site_title: localSettings.site_title.trim() || 'BentoNAS',
+      site_title: localSettings.site_title.trim() || 'catpapadog-navpanel',
       search_engine:
         localSettings.search_engine.trim() || 'https://www.google.com/search?q=',
     })
@@ -304,7 +304,7 @@ async function handleExportBackup() {
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
     const a = document.createElement('a')
     a.href = url
-    a.download = `bentonas-backup-${stamp}.json`
+    a.download = `catpapadog-navpanel-backup-${stamp}.json`
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -373,7 +373,7 @@ function handleImportFileChange(e) {
         !Array.isArray(parsed.groups) ||
         !Array.isArray(parsed.items)
       ) {
-        importError.value = '无效的 BentoNAS 备份 JSON 文件（缺少 groups 或 items 数组）'
+        importError.value = '无效的 catpapadog-navpanel 备份 JSON 文件（缺少 groups 或 items 数组）'
         emit('notify', { text: importError.value, type: 'error' })
         return
       }
@@ -565,7 +565,7 @@ async function handleCleanupOrphanIcons() {
                 v-model="localSettings.site_title"
                 type="text"
                 maxlength="40"
-                placeholder="BentoNAS"
+                placeholder="catpapadog-navpanel"
                 class="w-full h-9 px-3 rounded-xl text-xs bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
               />
             </div>

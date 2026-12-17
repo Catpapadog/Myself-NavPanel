@@ -1,16 +1,21 @@
 services:
-  bento-nas:
+  catpapadog-navpanel:
     build: .
-    container_name: bento-nas
+    container_name: catpapadog-navpanel
     restart: unless-stopped
     ports:
       - "8080:8000"
     environment:
       - DATA_DIR=/data
+      # 默认监控 /data 所在分区。
+      # 1) 监控单个 NAS 存储空间示例：取消下方对应环境变量与卷挂载注释
+      # - MONITOR_DISK_PATH=/nas-vol1
+      # 2) 同时监控两个（或多个）NAS 存储空间示例：用英文逗号分隔多个容器内路径，后端会自动汇总容量并去重同一分区
+      # - MONITOR_DISK_PATH=/nas-vol1,/nas-vol2
       - MONITOR_DISK_PATH=/data
-      # 如需监控 NAS 主存储池，请将下方卷挂载取消注释并将 MONITOR_DISK_PATH 指向 /nas-storage
-      # - MONITOR_DISK_PATH=/nas-storage
     volumes:
       - ./data:/data
-      # 额外挂载 NAS 磁盘只读目录用于监控剩余空间示例：
-      # - /volume1:/nas-storage:ro
+      # 挂载第 1 个 NAS 存储空间（只读 :ro，如群晖 /volume1）：
+      # - /volume1:/nas-vol1:ro
+      # 挂载第 2 个 NAS 存储空间（只读 :ro，如群晖 /volume2；有更多存储池可继续追加 /nas-vol3 等）：
+      # - /volume2:/nas-vol2:ro

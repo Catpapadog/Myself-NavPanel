@@ -14,7 +14,7 @@ import {
 } from 'lucide-vue-next'
 
 const props = defineProps({
-  siteTitle: { type: String, default: 'BentoNAS' },
+  siteTitle: { type: String, default: 'catpapadog-navpanel' },
   searchQuery: { type: String, default: '' },
   hasLocalMatch: { type: Boolean, default: false },
   theme: { type: String, default: 'dark' },
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
           <span class="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 truncate">
-            {{ siteTitle || 'BentoNAS' }}
+            {{ siteTitle || 'catpapadog-navpanel' }}
           </span>
         </div>
 

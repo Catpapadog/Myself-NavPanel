@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import ipaddress
+import os
 import re
 import threading
 import time
@@ -12,7 +13,12 @@ import httpx
 import psutil
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
-from app.config import ICONS_DIR, MONITOR_DISK_PATH, WALLPAPERS_DIR, ensure_directories
+from app.config import (
+    ICONS_DIR,
+    MONITOR_DISK_PATHS,
+    WALLPAPERS_DIR,
+    ensure_directories,
+)
 from app.database import get_db
 from app.schemas import FetchIconRequest
 
@@ -202,15 +208,40 @@ def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
         now = time.monotonic()
         if _disk_cache_time > 0 and (now - _disk_cache_time) < DISK_CACHE_TTL:
             return _disk_cache_value
-        try:
-            usage = psutil.disk_usage(MONITOR_DISK_PATH)
-            disk_percent = round(float(usage.percent), 1)
-            disk_free_gb = round(float(usage.free) / (1024**3), 1)
-            _disk_cache_value = (disk_percent, disk_free_gb)
-            _disk_cache_time = time.monotonic()
-            return _disk_cache_value
-        except Exception:
+
+        seen_devs: set[int] = set()
+        valid_usages = []
+        for raw_path in MONITOR_DISK_PATHS:
+            try:
+                dev = os.stat(raw_path).st_dev
+                if dev in seen_devs:
+                    continue
+                usage = psutil.disk_usage(raw_path)
+                seen_devs.add(dev)
+                valid_usages.append(usage)
+            except Exception:
+                continue
+
+        if not valid_usages:
             return None, None
+
+        if len(valid_usages) == 1:
+            disk_percent = round(float(valid_usages[0].percent), 1)
+            disk_free_gb = round(float(valid_usages[0].free) / (1024**3), 1)
+        else:
+            total_bytes = sum(u.total for u in valid_usages)
+            used_bytes = sum(u.used for u in valid_usages)
+            free_bytes = sum(u.free for u in valid_usages)
+            disk_percent = (
+                round((float(used_bytes) / float(total_bytes)) * 100.0, 1)
+                if total_bytes > 0
+                else 0.0
+            )
+            disk_free_gb = round(float(free_bytes) / (1024**3), 1)
+
+        _disk_cache_value = (disk_percent, disk_free_gb)
+        _disk_cache_time = time.monotonic()
+        return _disk_cache_value
 
 
 def _read_system_status(force: bool = False) -> dict[str, Optional[float]]:
