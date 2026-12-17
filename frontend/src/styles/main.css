@@ -247,6 +247,15 @@ dialog.bento-drawer[open]:not([data-closing])::backdrop {
   @apply ring-2 ring-blue-500/45 rounded-2xl;
 }
 
+.sortable-group-ghost {
+  opacity: 0.38;
+  background-color: rgba(59, 130, 246, 0.08);
+}
+
+.sortable-group-chosen {
+  background-color: rgba(59, 130, 246, 0.1);
+}
+
 /* Top-layer toast container (renders above modal <dialog> & ::backdrop via popover="manual") */
 .bento-toast {
   position: fixed;

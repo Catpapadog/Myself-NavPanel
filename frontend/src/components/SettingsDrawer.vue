@@ -1,5 +1,6 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import Sortable from 'sortablejs'
 import {
   ArrowDown,
   ArrowUp,
@@ -7,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   FolderPlus,
+  GripVertical,
   Loader2,
   Pencil,
   Sparkles,
@@ -69,16 +71,29 @@ const canFillCurrentAsRemote = computed(
 )
 
 // Group management state
+const groupListRef = ref(null)
+const localGroups = ref([])
 const newGroupName = ref('')
 const addingGroup = ref(false)
 const editingGroupId = ref(null)
 const editingGroupName = ref('')
 const savingGroupId = ref(null)
+const reorderingGroups = ref(false)
+let groupSortable = null
 const {
   confirmingKey: confirmingDeleteId,
   trigger: triggerDeleteConfirm,
   reset: resetDeleteConfirm,
 } = useConfirmAction(3000)
+
+const canDragGroups = computed(
+  () =>
+    localGroups.value.length > 1 &&
+    editingGroupId.value === null &&
+    !addingGroup.value &&
+    !reorderingGroups.value &&
+    savingGroupId.value === null
+)
 
 // Backup & Restore state
 const MAX_ARCHIVE_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -133,6 +148,116 @@ const {
     resetTransientStates()
     if (props.open) emit('close')
   },
+})
+
+watch(
+  () => props.groups,
+  (nextGroups) => {
+    if (!reorderingGroups.value) {
+      localGroups.value = Array.isArray(nextGroups) ? [...nextGroups] : []
+    }
+  },
+  { immediate: true }
+)
+
+function destroyGroupSortable() {
+  if (groupSortable) {
+    groupSortable.destroy()
+    groupSortable = null
+  }
+}
+
+async function commitGroupOrder(nextOrder, prevOrder, activeGroupId = null) {
+  if (reorderingGroups.value) return
+  reorderingGroups.value = true
+  if (activeGroupId !== null) savingGroupId.value = activeGroupId
+  localGroups.value = nextOrder
+  try {
+    await api.reorderGroups(nextOrder.map((g, idx) => ({ id: g.id, sort_order: idx })))
+    emit('updated', { reloadMetrics: false })
+  } catch (err) {
+    localGroups.value = prevOrder
+    emit('notify', { text: err.message || '分类排序失败', type: 'error' })
+  } finally {
+    reorderingGroups.value = false
+    if (activeGroupId !== null) savingGroupId.value = null
+  }
+}
+
+function initGroupSortable(el) {
+  destroyGroupSortable()
+  if (!el || !props.open) return
+
+  groupSortable = Sortable.create(el, {
+    animation: 160,
+    delay: 180,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 6,
+    draggable: '.sortable-group-row',
+    filter: 'button, input, textarea, select, a, .no-group-drag',
+    preventOnFilter: false,
+    ghostClass: 'sortable-group-ghost',
+    chosenClass: 'sortable-group-chosen',
+    disabled: !canDragGroups.value,
+    onStart: () => {
+      resetDeleteConfirm()
+    },
+    onEnd: async (evt) => {
+      const { oldIndex, newIndex, from, item } = evt
+      if (
+        oldIndex == null ||
+        newIndex == null ||
+        oldIndex === newIndex ||
+        !from ||
+        !item ||
+        item.parentNode !== from
+      ) {
+        return
+      }
+
+      // Restore raw DOM position before Vue patches the keyed v-for children
+      const referenceNode = from.children[oldIndex]
+      if (newIndex < oldIndex) {
+        from.insertBefore(item, from.children[oldIndex + 1] || null)
+      } else {
+        from.insertBefore(item, referenceNode || null)
+      }
+
+      if (oldIndex >= localGroups.value.length || newIndex >= localGroups.value.length) {
+        return
+      }
+
+      const prevOrder = [...localGroups.value]
+      const nextOrder = [...localGroups.value]
+      const [moved] = nextOrder.splice(oldIndex, 1)
+      if (!moved) return
+      nextOrder.splice(newIndex, 0, moved)
+
+      await commitGroupOrder(nextOrder, prevOrder)
+    },
+  })
+}
+
+watch(
+  [() => props.open, groupListRef],
+  ([open, el]) => {
+    if (open && el) {
+      initGroupSortable(el)
+    } else {
+      destroyGroupSortable()
+    }
+  },
+  { flush: 'post', immediate: true }
+)
+
+watch(canDragGroups, (enabled) => {
+  if (groupSortable) {
+    groupSortable.option('disabled', !enabled)
+  }
+})
+
+onBeforeUnmount(() => {
+  destroyGroupSortable()
 })
 
 watch(
@@ -259,22 +384,13 @@ async function saveEditGroup(group) {
 
 async function moveGroup(index, delta) {
   const targetIdx = index + delta
-  if (targetIdx < 0 || targetIdx >= props.groups.length) return
-  const current = props.groups[index]
-  const sibling = props.groups[targetIdx]
-  savingGroupId.value = current.id
-  try {
-    // Atomic single-transaction reorder with deterministic sort_order values
-    const ordered = [...props.groups]
-    ordered[index] = sibling
-    ordered[targetIdx] = current
-    await api.reorderGroups(ordered.map((g, idx) => ({ id: g.id, sort_order: idx })))
-    emit('updated', { reloadMetrics: false })
-  } catch (err) {
-    emit('notify', { text: err.message || '分类排序失败', type: 'error' })
-  } finally {
-    savingGroupId.value = null
-  }
+  if (targetIdx < 0 || targetIdx >= localGroups.value.length || reorderingGroups.value) return
+  const prevOrder = [...localGroups.value]
+  const nextOrder = [...localGroups.value]
+  const current = nextOrder[index]
+  nextOrder[index] = nextOrder[targetIdx]
+  nextOrder[targetIdx] = current
+  await commitGroupOrder(nextOrder, prevOrder, current.id)
 }
 
 function handleDeleteGroup(group) {
@@ -795,7 +911,7 @@ async function handleCleanupOrphanIcons() {
               分类管理
             </h3>
             <span class="text-[11px] text-slate-400 dark:text-slate-500">
-              删除分类后服务将归入未分组
+              按住左键拖动排序 · 删除归入未分组
             </span>
           </div>
 
@@ -822,13 +938,22 @@ async function handleCleanupOrphanIcons() {
 
           <!-- Group List -->
           <div
-            v-if="groups.length > 0"
+            v-if="localGroups.length > 0"
+            ref="groupListRef"
             class="divide-y divide-black/[0.05] dark:divide-white/[0.06] rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-black/[0.05] dark:border-white/[0.06] overflow-hidden"
           >
             <div
-              v-for="(group, index) in groups"
+              v-for="(group, index) in localGroups"
               :key="group.id"
-              class="flex items-center justify-between gap-2 px-3 py-2.5"
+              :data-group-id="group.id"
+              class="sortable-group-row flex items-center justify-between gap-2 px-3 py-2.5 transition-colors"
+              :class="
+                editingGroupId === group.id
+                  ? ''
+                  : canDragGroups
+                    ? 'select-none cursor-grab active:cursor-grabbing hover:bg-black/[0.025] dark:hover:bg-white/[0.03]'
+                    : 'select-none'
+              "
             >
               <template v-if="editingGroupId === group.id">
                 <input
@@ -861,6 +986,15 @@ async function handleCleanupOrphanIcons() {
 
               <template v-else>
                 <div class="flex items-center gap-2 min-w-0 flex-1">
+                  <GripVertical
+                    class="w-3.5 h-3.5 shrink-0 transition-colors"
+                    :class="
+                      canDragGroups
+                        ? 'text-slate-400 dark:text-slate-500'
+                        : 'text-slate-300 dark:text-slate-600 opacity-50'
+                    "
+                    aria-hidden="true"
+                  />
                   <span class="text-xs font-medium text-slate-800 dark:text-slate-100 truncate">
                     {{ group.name }}
                   </span>
@@ -871,10 +1005,10 @@ async function handleCleanupOrphanIcons() {
                   </span>
                 </div>
 
-                <div class="flex items-center gap-0.5 shrink-0">
+                <div class="no-group-drag flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
-                    :disabled="index === 0 || savingGroupId === group.id"
+                    :disabled="index === 0 || reorderingGroups || savingGroupId === group.id"
                     class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-25 transition-colors cursor-pointer"
                     title="上移"
                     aria-label="上移分类"
@@ -884,7 +1018,7 @@ async function handleCleanupOrphanIcons() {
                   </button>
                   <button
                     type="button"
-                    :disabled="index === groups.length - 1 || savingGroupId === group.id"
+                    :disabled="index === localGroups.length - 1 || reorderingGroups || savingGroupId === group.id"
                     class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-25 transition-colors cursor-pointer"
                     title="下移"
                     aria-label="下移分类"
@@ -894,7 +1028,8 @@ async function handleCleanupOrphanIcons() {
                   </button>
                   <button
                     type="button"
-                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer"
+                    :disabled="reorderingGroups"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 disabled:opacity-35 transition-colors cursor-pointer"
                     title="重命名"
                     aria-label="重命名分类"
                     @click="startEditGroup(group)"
@@ -903,7 +1038,8 @@ async function handleCleanupOrphanIcons() {
                   </button>
                   <button
                     type="button"
-                    class="rounded-lg flex items-center justify-center transition-all cursor-pointer"
+                    :disabled="reorderingGroups"
+                    class="rounded-lg flex items-center justify-center transition-all cursor-pointer disabled:opacity-35"
                     :class="
                       confirmingDeleteId === group.id
                         ? 'h-7 px-2 bg-red-500 text-white text-[11px] font-medium hover:bg-red-600'
