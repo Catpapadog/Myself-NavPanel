@@ -6,7 +6,7 @@ import re
 import threading
 import time
 import weakref
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -15,7 +15,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
 from app.config import (
     ICONS_DIR,
-    MONITOR_DISK_PATHS,
+    MONITOR_DISK_ENTRIES,
     WALLPAPERS_DIR,
     ensure_directories,
 )
@@ -36,13 +36,17 @@ _probe_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock
 STATUS_CACHE_TTL = 2.0
 _status_cache_lock = threading.Lock()
 _status_cache_time: float = 0.0
-_status_cache_value: Optional[dict[str, Optional[float]]] = None
+_status_cache_value: Optional[dict[str, Any]] = None
 _cpu_primed: bool = False
 
 DISK_CACHE_TTL = 60.0
 _disk_cache_lock = threading.Lock()
 _disk_cache_time: float = 0.0
-_disk_cache_value: tuple[Optional[float], Optional[float]] = (None, None)
+_disk_cache_value: tuple[Optional[float], Optional[float], list[dict[str, Any]]] = (
+    None,
+    None,
+    [],
+)
 
 MAX_ICON_BYTES = 2 * 1024 * 1024  # 2MB
 ALLOWED_ICON_EXTS = {"png", "jpg", "jpeg", "webp", "svg", "ico"}
@@ -202,36 +206,56 @@ async def probe_services(force: int = Query(default=0)):
         return result_map
 
 
-def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
+def _clone_disk_list(disks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [dict(item) for item in disks]
+
+
+def _get_disk_usage_cached(
+    force: bool = False,
+) -> tuple[Optional[float], Optional[float], list[dict[str, Any]]]:
     global _disk_cache_time, _disk_cache_value
     with _disk_cache_lock:
         now = time.monotonic()
-        if _disk_cache_time > 0 and (now - _disk_cache_time) < DISK_CACHE_TTL:
-            return _disk_cache_value
+        if not force and _disk_cache_time > 0 and (now - _disk_cache_time) < DISK_CACHE_TTL:
+            cached_pct, cached_free, cached_disks = _disk_cache_value
+            return cached_pct, cached_free, _clone_disk_list(cached_disks)
 
         seen_devs: set[int] = set()
-        valid_usages = []
-        for raw_path in MONITOR_DISK_PATHS:
+        valid_entries: list[tuple[Optional[str], Any]] = []
+        for label, raw_path in MONITOR_DISK_ENTRIES:
             try:
                 dev = os.stat(raw_path).st_dev
                 if dev in seen_devs:
                     continue
                 usage = psutil.disk_usage(raw_path)
                 seen_devs.add(dev)
-                valid_usages.append(usage)
+                valid_entries.append((label, usage))
             except Exception:
                 continue
 
-        if not valid_usages:
-            return None, None
+        if not valid_entries:
+            return None, None, []
 
-        if len(valid_usages) == 1:
-            disk_percent = round(float(valid_usages[0].percent), 1)
-            disk_free_gb = round(float(valid_usages[0].free) / (1024**3), 1)
+        disks: list[dict[str, Any]] = []
+        is_multi = len(valid_entries) > 1
+        for idx, (label, usage) in enumerate(valid_entries, start=1):
+            disk_name = label or (f"存储 {idx}" if is_multi else "存储空间")
+            disks.append(
+                {
+                    "name": disk_name,
+                    "percent": round(float(usage.percent), 1),
+                    "free_gb": round(float(usage.free) / (1024**3), 1),
+                    "total_gb": round(float(usage.total) / (1024**3), 1),
+                }
+            )
+
+        if len(valid_entries) == 1:
+            disk_percent = disks[0]["percent"]
+            disk_free_gb = disks[0]["free_gb"]
         else:
-            total_bytes = sum(u.total for u in valid_usages)
-            used_bytes = sum(u.used for u in valid_usages)
-            free_bytes = sum(u.free for u in valid_usages)
+            total_bytes = sum(u.total for _, u in valid_entries)
+            used_bytes = sum(u.used for _, u in valid_entries)
+            free_bytes = sum(u.free for _, u in valid_entries)
             disk_percent = (
                 round((float(used_bytes) / float(total_bytes)) * 100.0, 1)
                 if total_bytes > 0
@@ -239,12 +263,12 @@ def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
             )
             disk_free_gb = round(float(free_bytes) / (1024**3), 1)
 
-        _disk_cache_value = (disk_percent, disk_free_gb)
+        _disk_cache_value = (disk_percent, disk_free_gb, _clone_disk_list(disks))
         _disk_cache_time = time.monotonic()
-        return _disk_cache_value
+        return disk_percent, disk_free_gb, disks
 
 
-def _read_system_status(force: bool = False) -> dict[str, Optional[float]]:
+def _read_system_status(force: bool = False) -> dict[str, Any]:
     global _status_cache_time, _status_cache_value, _cpu_primed
     with _status_cache_lock:
         now = time.monotonic()
@@ -254,7 +278,9 @@ def _read_system_status(force: bool = False) -> dict[str, Optional[float]]:
             and _status_cache_time > 0
             and (now - _status_cache_time) < STATUS_CACHE_TTL
         ):
-            return dict(_status_cache_value)
+            cached = dict(_status_cache_value)
+            cached["disks"] = _clone_disk_list(_status_cache_value.get("disks", []))
+            return cached
 
         cpu_percent: Optional[float] = None
         memory_percent: Optional[float] = None
@@ -275,17 +301,21 @@ def _read_system_status(force: bool = False) -> dict[str, Optional[float]]:
         except Exception:
             memory_percent = None
 
-        disk_percent, disk_free_gb = _get_disk_usage_cached()
+        disk_percent, disk_free_gb, disks = _get_disk_usage_cached(force=force)
 
-        result: dict[str, Optional[float]] = {
+        result: dict[str, Any] = {
             "cpu_percent": cpu_percent,
             "memory_percent": memory_percent,
             "disk_percent": disk_percent,
             "disk_free_gb": disk_free_gb,
+            "disks": disks,
         }
-        _status_cache_value = result
+        _status_cache_value = {
+            **result,
+            "disks": _clone_disk_list(disks),
+        }
         _status_cache_time = time.monotonic()
-        return dict(result)
+        return result
 
 
 @router.get("/status")

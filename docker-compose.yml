@@ -10,8 +10,9 @@ services:
       # 默认监控 /data 所在分区。
       # 1) 监控单个 NAS 存储空间示例：取消下方对应环境变量与卷挂载注释
       # - MONITOR_DISK_PATH=/nas-vol1
-      # 2) 同时监控两个（或多个）NAS 存储空间示例：用英文逗号分隔多个容器内路径，后端会自动汇总容量并去重同一分区
-      # - MONITOR_DISK_PATH=/nas-vol1,/nas-vol2
+      # 2) 同时监控两个（或多个）NAS 存储空间示例（小组件会自动分开显示每块存储池）：
+      #    支持直接写路径（自动命名 存储 1 / 存储 2），或用 "名称:路径" 自定义显示名
+      # - MONITOR_DISK_PATH=存储1:/nas-vol1,存储2:/nas-vol2
       - MONITOR_DISK_PATH=/data
     volumes:
       - ./data:/data

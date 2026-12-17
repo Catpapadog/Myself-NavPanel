@@ -10,6 +10,7 @@ const PREVIEW_STATUS = Object.freeze({
   memory_percent: 58.2,
   disk_percent: 64.0,
   disk_free_gb: 512.4,
+  disks: [{ name: '存储空间', percent: 64.0, free_gb: 512.4, total_gb: 1423.3 }],
 })
 
 const props = defineProps({
@@ -44,6 +45,16 @@ function formatPercent(val) {
   return `${Number(val).toFixed(1)}%`
 }
 
+function formatStorageSize(gb) {
+  if (gb == null || Number.isNaN(Number(gb))) return '--'
+  const n = Math.max(0, Number(gb))
+  if (n >= 1024) {
+    const tb = n / 1024
+    return `${tb >= 10 ? tb.toFixed(1) : tb.toFixed(2)} TB`
+  }
+  return `${n.toFixed(1)} GB`
+}
+
 function getMetricTone(val) {
   if (val == null || Number.isNaN(Number(val))) {
     return {
@@ -70,27 +81,63 @@ function getMetricTone(val) {
   }
 }
 
-const metrics = computed(() => {
-  const s = displayStatus.value
-  const list = [
-    { key: 'cpu', label: 'CPU 占用', value: s?.cpu_percent ?? null },
-    { key: 'mem', label: '内存占用', value: s?.memory_percent ?? null },
-    { key: 'disk', label: '存储空间', value: s?.disk_percent ?? null },
-  ]
-  return list.map((m) => ({
-    ...m,
-    percent: clampPercent(m.value),
-    formatted: formatPercent(m.value),
-    tone: getMetricTone(m.value),
-  }))
+function buildMetricItem(key, label, value, extra = {}) {
+  return {
+    key,
+    label,
+    value,
+    percent: clampPercent(value),
+    formatted: formatPercent(value),
+    tone: getMetricTone(value),
+    ...extra,
+  }
+}
+
+const rawDisks = computed(() => {
+  const list = displayStatus.value?.disks
+  return Array.isArray(list) ? list : []
 })
+
+const isMultiDisk = computed(() => rawDisks.value.length > 1)
+
+const useCompactCpuMem = computed(
+  () => isMultiDisk.value && (rawDisks.value.length > 2 || (props.editMode && !props.preview))
+)
+
+const cpuMemMetrics = computed(() => {
+  const s = displayStatus.value
+  return [
+    buildMetricItem('cpu', useCompactCpuMem.value ? 'CPU' : 'CPU 占用', s?.cpu_percent ?? null),
+    buildMetricItem('mem', useCompactCpuMem.value ? '内存' : '内存占用', s?.memory_percent ?? null),
+  ]
+})
+
+const diskMetrics = computed(() => {
+  const s = displayStatus.value
+  if (rawDisks.value.length === 0) {
+    return [buildMetricItem('disk-0', '存储空间', s?.disk_percent ?? null)]
+  }
+  return rawDisks.value.map((d, idx) => {
+    const name = (d?.name || '').trim() || (rawDisks.value.length > 1 ? `存储 ${idx + 1}` : '存储空间')
+    const freeText = formatStorageSize(d?.free_gb)
+    const totalText = formatStorageSize(d?.total_gb)
+    return buildMetricItem(`disk-${idx}-${name}`, name, d?.percent ?? null, {
+      freeText,
+      totalText,
+      tooltip: `${name}：已用 ${formatPercent(d?.percent)}，可用 ${freeText}${d?.total_gb != null ? ` / 共 ${totalText}` : ''}`,
+    })
+  })
+})
+
+const singleDiskAllMetrics = computed(() => [...cpuMemMetrics.value, ...diskMetrics.value])
 
 const diskFreeText = computed(() => {
   const free = displayStatus.value?.disk_free_gb
   if (free == null || Number.isNaN(Number(free))) {
-    return '存储可用 -- GB'
+    return isMultiDisk.value ? '总可用 --' : '存储可用 -- GB'
   }
-  return `存储可用 ${free} GB`
+  const formatted = formatStorageSize(free)
+  return isMultiDisk.value ? `总可用 ${formatted}` : `存储可用 ${formatted}`
 })
 
 const iconDockStyle = {
@@ -189,12 +236,18 @@ function handleEditClick(e) {
         </div>
       </div>
 
-      <!-- Middle Section: CPU / Memory / Disk Progress Bars -->
+      <!-- Middle Section: CPU / Memory / Disk(s) Progress Bars -->
       <div
+        v-if="!isMultiDisk"
         class="relative z-[1] flex-1 flex flex-col justify-center min-h-0"
         :class="editMode && !preview ? 'gap-1.5 my-1.5' : 'gap-2.5 my-2'"
       >
-        <div v-for="metric in metrics" :key="metric.key" class="space-y-1">
+        <div
+          v-for="metric in singleDiskAllMetrics"
+          :key="metric.key"
+          class="space-y-1"
+          :title="metric.tooltip || undefined"
+        >
           <div class="flex items-center justify-between gap-2 text-[11px] leading-none">
             <span class="font-medium text-slate-500 dark:text-slate-400 truncate">
               {{ metric.label }}
@@ -212,6 +265,67 @@ function handleEditClick(e) {
             max="100"
             :aria-label="`${metric.label} ${metric.formatted}`"
             :style="{ '--progress-bar-fill': metric.tone.fill }"
+          />
+        </div>
+      </div>
+
+      <div
+        v-else
+        class="relative z-[1] flex-1 flex flex-col min-h-0 gap-1.5 my-1.5 overflow-y-auto no-scrollbar"
+        :class="diskMetrics.length > 3 ? 'justify-start' : 'justify-center'"
+      >
+        <!-- CPU & Memory: side-by-side when 3+ disks or in edit mode, stacked when 2 disks normal mode -->
+        <div
+          :class="useCompactCpuMem ? 'grid grid-cols-2 gap-2.5 shrink-0' : 'flex flex-col gap-1.5 shrink-0'"
+        >
+          <div v-for="metric in cpuMemMetrics" :key="metric.key" class="space-y-0.5 min-w-0">
+            <div class="flex items-center justify-between gap-1.5 text-[10.5px] leading-none">
+              <span class="font-medium text-slate-500 dark:text-slate-400 truncate">
+                {{ metric.label }}
+              </span>
+              <span
+                class="font-semibold tabular-nums shrink-0"
+                :class="metric.tone.textClass"
+              >
+                {{ metric.formatted }}
+              </span>
+            </div>
+            <progress
+              class="bento-progress !h-[5px]"
+              :value="metric.percent"
+              max="100"
+              :aria-label="`${metric.label} ${metric.formatted}`"
+              :style="{ '--progress-bar-fill': metric.tone.fill }"
+            />
+          </div>
+        </div>
+
+        <!-- Per-disk Independent Progress Rows -->
+        <div
+          v-for="disk in diskMetrics"
+          :key="disk.key"
+          class="space-y-0.5 shrink-0"
+          :title="disk.tooltip"
+        >
+          <div class="flex items-center justify-between gap-1.5 text-[10.5px] leading-none">
+            <span class="font-medium text-slate-500 dark:text-slate-400 truncate">
+              {{ disk.label }}
+            </span>
+            <span class="inline-flex items-center gap-1 tabular-nums shrink-0">
+              <span class="text-[10px] text-slate-400 dark:text-slate-500">
+                {{ disk.freeText }}
+              </span>
+              <span class="font-semibold" :class="disk.tone.textClass">
+                {{ disk.formatted }}
+              </span>
+            </span>
+          </div>
+          <progress
+            class="bento-progress !h-[5px]"
+            :value="disk.percent"
+            max="100"
+            :aria-label="`${disk.label} ${disk.formatted}，可用 ${disk.freeText}`"
+            :style="{ '--progress-bar-fill': disk.tone.fill }"
           />
         </div>
       </div>
