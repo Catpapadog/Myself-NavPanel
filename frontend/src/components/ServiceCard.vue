@@ -460,7 +460,7 @@ function handleCardClick(e) {
             class="text-[11.5px] text-slate-500 dark:text-slate-400 truncate leading-[16px] transition-all duration-200 ease-out"
             :class="
               hostnameHint
-                ? 'group-hover:opacity-0 group-hover:-translate-y-1 group-focus-visible:opacity-0 group-focus-visible:-translate-y-1'
+                ? 'group-hover:opacity-0 motion-safe:group-hover:-translate-y-1 group-focus-visible:opacity-0 motion-safe:group-focus-visible:-translate-y-1'
                 : ''
             "
           >
@@ -468,7 +468,7 @@ function handleCardClick(e) {
           </p>
           <p
             v-if="hostnameHint"
-            class="absolute inset-0 text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate leading-[16px] opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-200 ease-out"
+            class="absolute inset-0 text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate leading-[16px] opacity-0 motion-safe:translate-y-1 group-hover:opacity-100 motion-safe:group-hover:translate-y-0 group-focus-visible:opacity-100 motion-safe:group-focus-visible:translate-y-0 transition-all duration-200 ease-out"
             :title="hostnameHint"
           >
             {{ hostnameHint }}

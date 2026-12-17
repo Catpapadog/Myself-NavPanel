@@ -39,12 +39,12 @@ const activeStyleName = computed(
       <!-- Quick Style Switcher -->
       <button
         type="button"
-        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
         title="上一个时钟样式 (←)"
         aria-label="上一个时钟样式"
         @click="emit('cycle-style', -1)"
       >
-        <ChevronLeft class="w-4 h-4" />
+        <ChevronLeft class="w-4 h-4" aria-hidden="true" />
       </button>
 
       <div class="hidden md:flex items-center gap-1">
@@ -52,7 +52,8 @@ const activeStyleName = computed(
           v-for="item in CLOCK_STYLES"
           :key="item.id"
           type="button"
-          class="h-8 px-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer whitespace-nowrap"
+          :aria-pressed="currentStyle === item.id"
+          class="h-8 px-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
           :class="
             currentStyle === item.id
               ? 'bg-white text-slate-950 shadow-sm'
@@ -70,12 +71,12 @@ const activeStyleName = computed(
 
       <button
         type="button"
-        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
         title="下一个时钟样式 (→)"
         aria-label="下一个时钟样式"
         @click="emit('cycle-style', 1)"
       >
-        <ChevronRight class="w-4 h-4" />
+        <ChevronRight class="w-4 h-4" aria-hidden="true" />
       </button>
 
       <div class="w-px h-5 bg-white/15 mx-0.5" aria-hidden="true" />
@@ -83,39 +84,43 @@ const activeStyleName = computed(
       <!-- Customize Panel Toggle -->
       <button
         type="button"
-        class="h-8 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+        :aria-pressed="settingsOpen"
+        class="h-8 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
         :class="
           settingsOpen
             ? 'bg-blue-500 text-white shadow-sm'
             : 'text-slate-200 hover:text-white hover:bg-white/10'
         "
         title="壁纸与时钟设置 (S)"
+        aria-label="壁纸与时钟设置"
         @click="emit('toggle-settings')"
       >
-        <SlidersHorizontal class="w-3.5 h-3.5" />
+        <SlidersHorizontal class="w-3.5 h-3.5" aria-hidden="true" />
         <span class="hidden sm:inline">自定义</span>
       </button>
 
       <!-- Native Fullscreen Toggle -->
       <button
         type="button"
-        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+        :aria-pressed="isFullscreen"
+        class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
         :title="isFullscreen ? '退出浏览器全屏 (F)' : '进入浏览器全屏 (F)'"
         :aria-label="isFullscreen ? '退出浏览器全屏' : '进入浏览器全屏'"
         @click="emit('toggle-fullscreen')"
       >
-        <Minimize v-if="isFullscreen" class="w-4 h-4" />
-        <Maximize v-else class="w-4 h-4" />
+        <Minimize v-if="isFullscreen" class="w-4 h-4" aria-hidden="true" />
+        <Maximize v-else class="w-4 h-4" aria-hidden="true" />
       </button>
 
       <!-- Exit Screensaver -->
       <button
         type="button"
-        class="h-8 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium bg-white/10 hover:bg-red-500/85 text-white transition-colors cursor-pointer whitespace-nowrap"
+        class="h-8 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium bg-white/10 hover:bg-red-500/85 text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
         title="退出屏保返回面板 (Esc)"
+        aria-label="退出屏保返回面板"
         @click="emit('exit')"
       >
-        <X class="w-3.5 h-3.5" />
+        <X class="w-3.5 h-3.5" aria-hidden="true" />
         <span class="hidden sm:inline">退出</span>
       </button>
     </div>
@@ -131,5 +136,16 @@ const activeStyleName = computed(
 .hud-fade-leave-to {
   opacity: 0;
   transform: translate(-50%, 10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-fade-enter-active,
+  .hud-fade-leave-active {
+    transition: opacity 0.1s ease;
+  }
+  .hud-fade-enter-from,
+  .hud-fade-leave-to {
+    transform: translate(-50%, 0);
+  }
 }
 </style>

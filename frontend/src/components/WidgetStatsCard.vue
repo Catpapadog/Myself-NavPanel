@@ -284,7 +284,7 @@ function handleEditClick(e) {
             <span class="inline-flex items-center gap-1 tabular-nums shrink-0">
               <span
                 v-if="metric.freeText"
-                class="hidden md:inline text-[10px] text-slate-400 dark:text-slate-500"
+                class="hidden md:inline text-[10px] text-slate-500 dark:text-slate-400"
               >
                 {{ metric.freeText }}
               </span>
@@ -469,7 +469,7 @@ function handleEditClick(e) {
               {{ disk.label }}
             </span>
             <span class="inline-flex items-center gap-1 tabular-nums shrink-0">
-              <span class="text-[10px] text-slate-400 dark:text-slate-500">
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">
                 {{ disk.freeText }}
               </span>
               <span class="font-semibold" :class="disk.tone.textClass">

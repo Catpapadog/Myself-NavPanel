@@ -78,8 +78,8 @@ const neonGlowStyle = computed(() => {
 </script>
 
 <template>
-  <main
-    class="relative z-10 flex flex-col items-center justify-center px-6 max-w-full transition-transform duration-[2000ms] ease-in-out"
+  <div
+    class="relative z-10 flex flex-col items-center justify-center px-6 max-w-full motion-safe:transition-transform motion-safe:duration-[2000ms] ease-in-out"
     :style="stageTransformStyle"
     @dblclick.stop="emit('toggle-fullscreen')"
   >
@@ -465,5 +465,5 @@ const neonGlowStyle = computed(() => {
         </div>
       </div>
     </div>
-  </main>
+  </div>
 </template>

@@ -63,7 +63,7 @@ function handleFileChange(e) {
       <div class="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/10">
         <div>
           <div class="flex items-center gap-2">
-            <Sparkles class="w-4 h-4 text-blue-400" />
+            <Sparkles class="w-4 h-4 text-blue-400" aria-hidden="true" />
             <h2 class="text-sm font-semibold">屏保与壁纸设置</h2>
           </div>
           <p class="text-[11px] text-slate-400 mt-0.5">
@@ -72,11 +72,11 @@ function handleFileChange(e) {
         </div>
         <button
           type="button"
-          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
           aria-label="关闭屏保设置"
           @click="emit('close')"
         >
-          <X class="w-4 h-4" />
+          <X class="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -85,7 +85,7 @@ function handleFileChange(e) {
         <!-- Section A: Clock Style Picker -->
         <section class="space-y-2.5">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Monitor class="w-3.5 h-3.5" />
+            <Monitor class="w-3.5 h-3.5" aria-hidden="true" />
             <span>时钟样式</span>
           </h3>
           <div class="grid grid-cols-2 gap-2">
@@ -93,7 +93,8 @@ function handleFileChange(e) {
               v-for="item in CLOCK_STYLES"
               :key="item.id"
               type="button"
-              class="p-2.5 rounded-2xl border text-left transition-all cursor-pointer"
+              :aria-pressed="config.style === item.id"
+              class="p-2.5 rounded-2xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
               :class="
                 config.style === item.id
                   ? 'bg-blue-500/20 border-blue-400/70 text-white shadow-[0_0_0_1px_rgba(96,165,250,0.3)]'
@@ -103,7 +104,7 @@ function handleFileChange(e) {
             >
               <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold">{{ item.name }}</span>
-                <Check v-if="config.style === item.id" class="w-3.5 h-3.5 text-blue-400" />
+                <Check v-if="config.style === item.id" class="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
               </div>
               <p class="text-[10.5px] text-slate-400 mt-0.5 truncate">{{ item.desc }}</p>
             </button>
@@ -114,13 +115,14 @@ function handleFileChange(e) {
         <section class="space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <ImageIcon class="w-3.5 h-3.5" />
+              <ImageIcon class="w-3.5 h-3.5" aria-hidden="true" />
               <span>屏保壁纸</span>
             </h3>
             <div class="inline-flex p-0.5 rounded-xl bg-white/[0.06] border border-white/10">
               <button
                 type="button"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer"
+                :aria-pressed="config.wallpaperType === 'preset'"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
                 :class="
                   config.wallpaperType === 'preset'
                     ? 'bg-white text-slate-950'
@@ -132,7 +134,8 @@ function handleFileChange(e) {
               </button>
               <button
                 type="button"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer"
+                :aria-pressed="config.wallpaperType === 'image'"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
                 :class="
                   config.wallpaperType === 'image'
                     ? 'bg-white text-slate-950'
@@ -151,14 +154,15 @@ function handleFileChange(e) {
               v-for="preset in WALLPAPER_PRESETS"
               :key="preset.id"
               type="button"
-              class="group flex flex-col items-center gap-1.5 cursor-pointer"
+              :aria-pressed="config.wallpaperPreset === preset.id"
+              class="group flex flex-col items-center gap-1.5 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
               @click="emit('select-preset', preset.id)"
             >
               <span
                 class="w-full aspect-[4/3] rounded-xl border-2 transition-all relative overflow-hidden flex items-center justify-center"
                 :class="
                   config.wallpaperPreset === preset.id
-                    ? 'border-blue-400 scale-[1.02] shadow-lg'
+                    ? 'border-blue-400 motion-safe:scale-[1.02] shadow-lg'
                     : 'border-white/15 group-hover:border-white/40'
                 "
                 :style="preset.previewStyle"
@@ -167,6 +171,7 @@ function handleFileChange(e) {
                   v-if="config.wallpaperPreset === preset.id"
                   class="w-4 h-4 drop-shadow"
                   :class="preset.isLight ? 'text-slate-900' : 'text-white'"
+                  aria-hidden="true"
                 />
               </span>
               <span class="text-[10.5px] text-slate-300 truncate max-w-full">
@@ -188,36 +193,37 @@ function handleFileChange(e) {
             <button
               type="button"
               :disabled="uploadingWallpaper"
-              class="w-full h-10 rounded-2xl bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-white text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              class="w-full h-10 rounded-2xl bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-white text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12131A]"
               @click="fileInputRef?.click()"
             >
-              <Loader2 v-if="uploadingWallpaper" class="w-4 h-4 animate-spin" />
-              <Upload v-else class="w-4 h-4" />
+              <Loader2 v-if="uploadingWallpaper" class="w-4 h-4 animate-spin" aria-hidden="true" />
+              <Upload v-else class="w-4 h-4" aria-hidden="true" />
               <span>{{ uploadingWallpaper ? '正在上传壁纸...' : '上传本地壁纸（最大 15MB）' }}</span>
             </button>
 
             <!-- External URL Input -->
             <form class="flex items-center gap-1.5" @submit.prevent="emit('apply-custom-url')">
               <div class="relative flex-1 min-w-0">
-                <Link2 class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Link2 class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                 <input
                   :value="customUrlInput"
                   type="text"
+                  inputmode="url"
                   placeholder="或输入网络图片 URL..."
                   aria-label="自定义壁纸图片链接"
-                  class="w-full h-9 pl-8 pr-2.5 rounded-xl text-xs bg-white/[0.06] border border-white/10 focus:border-blue-400/70 outline-none text-white placeholder:text-slate-500"
+                  class="w-full h-9 pl-8 pr-2.5 rounded-xl text-xs bg-white/[0.06] border border-white/10 focus:border-blue-400/70 focus:ring-2 focus:ring-blue-400/25 outline-none text-white placeholder:text-slate-400"
                   @input="emit('update:customUrlInput', $event.target.value)"
                 />
               </div>
               <button
                 type="submit"
-                class="h-9 px-3 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
+                class="h-9 px-3 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
               >
                 应用
               </button>
             </form>
 
-            <p v-if="imageLoadError" class="text-[11px] text-amber-400">
+            <p v-if="imageLoadError" role="alert" class="text-[11px] text-amber-400">
               当前图片链接无法加载，已自动回退显示预设背景，请检查图片地址。
             </p>
 
@@ -231,30 +237,37 @@ function handleFileChange(e) {
 
               <div v-if="uploadedWallpapers.length > 0" class="grid grid-cols-3 gap-2">
                 <div
-                  v-for="item in uploadedWallpapers"
+                  v-for="(item, idx) in uploadedWallpapers"
                   :key="item.filename"
-                  class="group relative aspect-[16/10] rounded-xl overflow-hidden border-2 transition-all cursor-pointer"
+                  class="group relative aspect-[16/10] rounded-xl overflow-hidden border-2 transition-all"
                   :class="
                     config.wallpaperUrl === item.url
                       ? 'border-blue-400 shadow-lg'
                       : 'border-white/10 hover:border-white/35'
                   "
-                  @click="emit('select-uploaded-wallpaper', item.url)"
                 >
-                  <img
-                    :src="item.url"
-                    alt="已上传屏保壁纸"
-                    class="w-full h-full object-cover"
-                    loading="lazy"
-                  />
                   <button
                     type="button"
-                    class="absolute top-1 right-1 w-6 h-6 rounded-lg bg-black/70 text-slate-200 hover:bg-red-500 hover:text-white flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity cursor-pointer"
-                    title="删除壁纸"
-                    aria-label="删除壁纸"
-                    @click.stop="emit('delete-wallpaper', item)"
+                    :aria-pressed="config.wallpaperUrl === item.url"
+                    :aria-label="`应用已上传壁纸 ${idx + 1}`"
+                    class="block w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+                    @click="emit('select-uploaded-wallpaper', item.url)"
                   >
-                    <Trash2 class="w-3 h-3" />
+                    <img
+                      :src="item.url"
+                      alt="已上传屏保壁纸"
+                      class="w-full h-full object-cover pointer-events-none"
+                      loading="lazy"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    class="absolute top-1 right-1 w-6 h-6 rounded-lg bg-black/70 text-slate-200 hover:bg-red-500 hover:text-white flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
+                    title="删除壁纸"
+                    :aria-label="`删除已上传壁纸 ${idx + 1}`"
+                    @click="emit('delete-wallpaper', item)"
+                  >
+                    <Trash2 class="w-3 h-3" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -282,6 +295,7 @@ function handleFileChange(e) {
                 max="85"
                 step="1"
                 :value="config.overlayOpacity"
+                :aria-valuetext="`${config.overlayOpacity}%`"
                 class="w-full accent-blue-500 cursor-pointer"
                 @input="emit('update-config', { overlayOpacity: Number($event.target.value) })"
               />
@@ -299,6 +313,7 @@ function handleFileChange(e) {
                 max="24"
                 step="1"
                 :value="config.backgroundBlur"
+                :aria-valuetext="`${config.backgroundBlur} 像素`"
                 class="w-full accent-blue-500 cursor-pointer"
                 @input="emit('update-config', { backgroundBlur: Number($event.target.value) })"
               />
@@ -309,7 +324,7 @@ function handleFileChange(e) {
         <!-- Section C: Accent Color & Scale -->
         <section class="space-y-3">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Palette class="w-3.5 h-3.5" />
+            <Palette class="w-3.5 h-3.5" aria-hidden="true" />
             <span>尺寸与配色</span>
           </h3>
 
@@ -321,7 +336,8 @@ function handleFileChange(e) {
                   v-for="item in CLOCK_SCALES"
                   :key="item.id"
                   type="button"
-                  class="h-7 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                  :aria-pressed="config.clockScale === item.id"
+                  class="h-7 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
                   :class="
                     config.clockScale === item.id
                       ? 'bg-white text-slate-950 shadow-sm'
@@ -341,11 +357,12 @@ function handleFileChange(e) {
                   v-for="color in CLOCK_ACCENTS"
                   :key="color.id"
                   type="button"
-                  class="w-7 h-7 rounded-full flex items-center justify-center transition-transform cursor-pointer border-2"
+                  :aria-pressed="config.accentColor.toUpperCase() === color.id"
+                  class="w-7 h-7 rounded-full flex items-center justify-center transition-transform cursor-pointer border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12131A]"
                   :class="
                     config.accentColor.toUpperCase() === color.id
-                      ? 'border-blue-400 scale-110'
-                      : 'border-white/25 hover:scale-105'
+                      ? 'border-blue-400 motion-safe:scale-110'
+                      : 'border-white/25 motion-safe:hover:scale-105'
                   "
                   :style="{ backgroundColor: color.swatch }"
                   :title="color.label"
@@ -355,6 +372,7 @@ function handleFileChange(e) {
                   <Check
                     v-if="config.accentColor.toUpperCase() === color.id"
                     class="w-3.5 h-3.5 text-slate-950"
+                    aria-hidden="true"
                   />
                 </button>
               </div>
@@ -451,5 +469,16 @@ function handleFileChange(e) {
 .drawer-slide-leave-to {
   opacity: 0;
   transform: translateX(28px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-slide-enter-active,
+  .drawer-slide-leave-active {
+    transition: opacity 0.1s ease;
+  }
+  .drawer-slide-enter-from,
+  .drawer-slide-leave-to {
+    transform: translateX(0);
+  }
 }
 </style>

@@ -3,12 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>catpapadog-navpanel</title>
     <script>
       try {
-        if (localStorage.getItem('catpapadog-navpanel-theme') === 'light') {
+        var savedTheme = localStorage.getItem('catpapadog-navpanel-theme')
+        var isLight = savedTheme === 'light'
+        if (isLight) {
           document.documentElement.classList.remove('dark')
+        }
+        var csMeta = document.querySelector('meta[name="color-scheme"]')
+        if (csMeta) {
+          csMeta.setAttribute('content', isLight ? 'light' : 'dark')
         }
       } catch {}
     </script>

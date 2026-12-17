@@ -1,7 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
-import { AlertCircle, CheckCircle2, Info, LayoutGrid, Plus, SearchX } from 'lucide-vue-next'
+import { AlertCircle, CheckCircle2, Info, LayoutGrid, Plus, SearchX, X } from 'lucide-vue-next'
 import { api } from './api'
 import TopBentoBar from './components/TopBentoBar.vue'
 import ServiceCard from './components/ServiceCard.vue'
@@ -85,6 +85,7 @@ const clockScreensaverLoaded = ref(false)
 const toast = ref(null)
 const toastRef = ref(null)
 let toastTimer = null
+let toastHoverPaused = false
 
 const gridRefs = new Map()
 const sortableInstances = new Map()
@@ -104,23 +105,67 @@ function syncToastPopover(visible) {
   }
 }
 
-function showToast(text, type = 'info') {
-  toast.value = { text, type }
-  nextTick(() => syncToastPopover(true))
-  if (toastTimer) window.clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => {
-    syncToastPopover(false)
-    toast.value = null
-  }, 2800)
+function dismissToast() {
+  if (toastTimer) {
+    window.clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  toastHoverPaused = false
+  syncToastPopover(false)
+  toast.value = null
 }
 
-function applyTheme(theme) {
+function scheduleToastAutoHide(durationMs) {
+  if (toastTimer) window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => {
+    if (!toastHoverPaused) {
+      dismissToast()
+    }
+  }, durationMs)
+}
+
+function pauseToastTimer() {
+  toastHoverPaused = true
+  if (toastTimer) {
+    window.clearTimeout(toastTimer)
+    toastTimer = null
+  }
+}
+
+function resumeToastTimer() {
+  toastHoverPaused = false
+  if (!toast.value) return
+  scheduleToastAutoHide(toast.value.type === 'error' ? 2500 : 1800)
+}
+
+function showToast(text, type = 'info') {
+  toastHoverPaused = false
+  toast.value = { text, type }
+  nextTick(() => syncToastPopover(true))
+  scheduleToastAutoHide(type === 'error' ? 4500 : 2800)
+}
+
+function applyTheme(theme, persist = true) {
   const isDark = theme !== 'light'
   document.documentElement.classList.toggle('dark', isDark)
-  try {
-    localStorage.setItem('catpapadog-navpanel-theme', isDark ? 'dark' : 'light')
-  } catch {
-    // ignore storage quota/privacy mode failures
+  const csMeta = document.querySelector('meta[name="color-scheme"]')
+  if (csMeta) {
+    csMeta.setAttribute('content', isDark ? 'dark' : 'light')
+  }
+  if (persist) {
+    try {
+      localStorage.setItem('catpapadog-navpanel-theme', isDark ? 'dark' : 'light')
+    } catch {
+      // ignore storage quota/privacy mode failures
+    }
+  }
+}
+
+function handleThemeStorageSync(e) {
+  if (e.key !== 'catpapadog-navpanel-theme') return
+  if (e.newValue === 'light' || e.newValue === 'dark') {
+    settings.value = { ...settings.value, theme: e.newValue }
+    applyTheme(e.newValue, false)
   }
 }
 
@@ -513,11 +558,13 @@ async function handleSaveClockConfig(serializedConfig) {
 }
 
 onMounted(async () => {
+  window.addEventListener('storage', handleThemeStorageSync)
   await loadCoreData()
   loadSystemMetrics(false)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('storage', handleThemeStorageSync)
   destroySortables()
   if (toastTimer) window.clearTimeout(toastTimer)
 })
@@ -556,6 +603,7 @@ onBeforeUnmount(() => {
         >
           <button
             type="button"
+            :aria-pressed="activeGroupId === 'all'"
             class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer bento-focus"
             :class="
               activeGroupId === 'all'
@@ -570,7 +618,7 @@ onBeforeUnmount(() => {
               :class="
                 activeGroupId === 'all'
                   ? 'bg-white/20 text-white dark:bg-slate-900/12 dark:text-slate-800'
-                  : 'bg-black/[0.05] dark:bg-white/[0.07] text-slate-400 dark:text-slate-400'
+                  : 'bg-black/[0.06] dark:bg-white/[0.07] text-slate-600 dark:text-slate-400'
               "
             >
               {{ items.length }}
@@ -581,6 +629,7 @@ onBeforeUnmount(() => {
             v-for="group in groups"
             :key="group.id"
             type="button"
+            :aria-pressed="activeGroupId === group.id"
             class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer bento-focus"
             :class="
               activeGroupId === group.id
@@ -595,7 +644,7 @@ onBeforeUnmount(() => {
               :class="
                 activeGroupId === group.id
                   ? 'bg-white/20 text-white dark:bg-slate-900/12 dark:text-slate-800'
-                  : 'bg-black/[0.05] dark:bg-white/[0.07] text-slate-400 dark:text-slate-400'
+                  : 'bg-black/[0.06] dark:bg-white/[0.07] text-slate-600 dark:text-slate-400'
               "
             >
               {{ groupCountMap.get(group.id) || 0 }}
@@ -605,6 +654,7 @@ onBeforeUnmount(() => {
           <button
             v-if="hasUngrouped"
             type="button"
+            :aria-pressed="activeGroupId === 'ungrouped'"
             class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer bento-focus"
             :class="
               activeGroupId === 'ungrouped'
@@ -619,7 +669,7 @@ onBeforeUnmount(() => {
               :class="
                 activeGroupId === 'ungrouped'
                   ? 'bg-white/20 text-white dark:bg-slate-900/12 dark:text-slate-800'
-                  : 'bg-black/[0.05] dark:bg-white/[0.07] text-slate-400 dark:text-slate-400'
+                  : 'bg-black/[0.06] dark:bg-white/[0.07] text-slate-600 dark:text-slate-400'
               "
             >
               {{ groupCountMap.get('ungrouped') || 0 }}
@@ -639,6 +689,7 @@ onBeforeUnmount(() => {
 
       <!-- Main Bento Service Grids -->
       <main class="space-y-6 pb-10">
+        <h1 class="sr-only">{{ settings.site_title || 'catpapadog-navpanel' }}</h1>
         <!-- Refined Bento Skeleton Loader -->
         <div
           v-if="loading"
@@ -673,7 +724,7 @@ onBeforeUnmount(() => {
                 {{ section.name }}
               </h2>
               <span
-                class="text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.05] text-slate-400 dark:text-slate-500 shrink-0"
+                class="text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.05] text-slate-600 dark:text-slate-400 shrink-0"
               >
                 {{ section.items.length }}
               </span>
@@ -809,37 +860,52 @@ onBeforeUnmount(() => {
       @notify="({ text, type }) => showToast(text, type)"
     />
 
-    <!-- Toast Notification (Top-layer via popover="manual" so it stays visible above modal dialogs) -->
-    <div
-      ref="toastRef"
-      popover="manual"
-      role="status"
-      aria-live="polite"
-      class="bento-toast pointer-events-none"
-    >
-      <Transition
-        enter-active-class="transition duration-200 ease-out"
-        enter-from-class="opacity-0 translate-y-2 scale-95"
-        enter-to-class="opacity-100 translate-y-0 scale-100"
-        leave-active-class="transition duration-150 ease-in"
-        leave-from-class="opacity-100 translate-y-0 scale-100"
-        leave-to-class="opacity-0 translate-y-2 scale-95"
+    <!-- Toast Notification (Teleported to body so #app[inert] never blocks it; popover="manual" keeps it above modal dialogs) -->
+    <Teleport to="body">
+      <div
+        ref="toastRef"
+        popover="manual"
+        :role="toast?.type === 'error' ? 'alert' : 'status'"
+        :aria-live="toast?.type === 'error' ? 'assertive' : 'polite'"
+        aria-atomic="true"
+        class="bento-toast pointer-events-none"
       >
-        <div
-          v-if="toast"
-          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md whitespace-nowrap"
-          :class="
-            toast.type === 'error'
-              ? 'bg-red-500/95 text-white border-red-400/30'
-              : 'bg-slate-900/92 dark:bg-[#1E1E26]/95 text-white border-white/10'
-          "
+        <Transition
+          enter-active-class="motion-safe:transition motion-safe:duration-200 motion-safe:ease-out"
+          enter-from-class="opacity-0 motion-safe:translate-y-2 motion-safe:scale-95"
+          enter-to-class="opacity-100 translate-y-0 scale-100"
+          leave-active-class="motion-safe:transition motion-safe:duration-150 motion-safe:ease-in"
+          leave-from-class="opacity-100 translate-y-0 scale-100"
+          leave-to-class="opacity-0 motion-safe:translate-y-2 motion-safe:scale-95"
         >
-          <AlertCircle v-if="toast.type === 'error'" class="w-3.5 h-3.5 text-white shrink-0" />
-          <CheckCircle2 v-else-if="toast.type === 'success'" class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <Info v-else class="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span>{{ toast.text }}</span>
-        </div>
-      </Transition>
-    </div>
+          <div
+            v-if="toast"
+            class="pointer-events-auto inline-flex items-center gap-2 pl-3.5 pr-2.5 py-2 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md max-w-[min(92vw,460px)]"
+            :class="
+              toast.type === 'error'
+                ? 'bg-red-500/95 text-white border-red-400/30'
+                : 'bg-slate-900/92 dark:bg-[#1E1E26]/95 text-white border-white/10'
+            "
+            @mouseenter="pauseToastTimer"
+            @mouseleave="resumeToastTimer"
+            @focusin="pauseToastTimer"
+            @focusout="resumeToastTimer"
+          >
+            <AlertCircle v-if="toast.type === 'error'" class="w-3.5 h-3.5 text-white shrink-0" aria-hidden="true" />
+            <CheckCircle2 v-else-if="toast.type === 'success'" class="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+            <Info v-else class="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+            <span class="truncate">{{ toast.text }}</span>
+            <button
+              type="button"
+              class="ml-0.5 w-5 h-5 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/15 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              aria-label="关闭提示"
+              @click="dismissToast"
+            >
+              <X class="w-3 h-3" aria-hidden="true" />
+            </button>
+          </div>
+        </Transition>
+      </div>
+    </Teleport>
   </div>
 </template>

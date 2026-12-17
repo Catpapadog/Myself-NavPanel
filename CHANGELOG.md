@@ -2,6 +2,16 @@
 
 本文档记录 catpapadog-navpanel 的主要版本演进与变更说明。
 
+## [v1.2.6] - 2026-12-18
+
+### 前端交互、无障碍（A11y）与现代 Web 规范全面打磨
+- **屏保焦点隔离与语义修复**：打开全屏时钟屏保时将 `#app` 设为 `inert` 并自动移交/恢复键盘焦点，移除 `body.overflow` 改动避免滚动条消失引发页面抖动，并拦截非抽屉区域滚轮防底层误滚；将 `ClockDisplayStage` 重复 `<main>` 改为 `<div>`；壁纸库由 `<div @click>` 拆分为独立可键盘聚焦的选择按钮与删除按钮；顶栏时钟卡片消除嵌套点击容器并保持整卡可点。
+- **现代 Web 规范对齐**：同步更新 `<meta name="color-scheme">` 与首屏内联脚本，新增跨标签页 `storage` 主题实时同步；为 `ItemModal` 开关补充原生 HTML `switch` 属性。
+- **Toast、焦点环与表单体验升级**：将 Toast 通过 `<Teleport to="body">` 移出 `#app` 避免被屏保 `inert` 屏蔽，错误类提示自动延长至 4.5s、支持悬停/聚焦暂停倒计时与手动关闭并区分 `role="alert"` / `role="status"`；补全屏保 HUD 与抽屉全部按钮 `:focus-visible` 焦点环、`:aria-pressed` 动态状态、滑块 `aria-valuetext`、装饰性图标 `aria-hidden="true"`、分类重命名自动聚焦全选与主页唯一 `<h1>`。
+- **浅色模式对比度与减弱动效**：提升浅色模式下分类计数、多盘剩余容量小字与搜索栏占位符对比度；为屏保、HUD、抽屉过渡及服务卡片副标题滑动补全 `prefers-reduced-motion` 适配。
+
+---
+
 ## [v1.2.5] - 2026-12-18
 
 ### 系统状态小组件 `5×1` 横版满宽条 & 主页整卡左键拖拽

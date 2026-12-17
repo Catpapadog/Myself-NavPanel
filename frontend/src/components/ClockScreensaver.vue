@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 import ClockBottomHud from './clock/ClockBottomHud.vue'
 import ClockDisplayStage from './clock/ClockDisplayStage.vue'
@@ -50,7 +50,20 @@ let burnInTimer = null
 let wakeLockSentinel = null
 let wakeLockRequestSeq = 0
 let lastSavedSerialized = ''
-let previousBodyOverflow = ''
+let previouslyFocusedEl = null
+let backgroundInertApplied = false
+
+function setAppBackgroundInert(enabled) {
+  const appRoot = document.getElementById('app')
+  if (!appRoot) return
+  if (enabled) {
+    appRoot.inert = true
+    backgroundInertApplied = true
+  } else if (backgroundInertApplied) {
+    appRoot.inert = false
+    backgroundInertApplied = false
+  }
+}
 
 const activePreset = computed(() => getPresetById(config.wallpaperPreset))
 const isUsingImage = computed(
@@ -471,6 +484,11 @@ watch(
   }
 )
 
+function handleBackdropWheel(e) {
+  if (e.target instanceof Element && e.target.closest('aside')) return
+  e.preventDefault()
+}
+
 // Keyboard shortcuts while screensaver is open
 function handleKeydown(e) {
   if (!props.open || e.isComposing) return
@@ -507,13 +525,17 @@ function handleKeydown(e) {
 function activateScreensaver() {
   syncFromProps()
   settingsOpen.value = false
+  previouslyFocusedEl =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null
   startClockTimer()
   startBurnInTimer()
   acquireWakeLock()
   revealHud(true)
   fetchWallpapers()
-  previousBodyOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
+  setAppBackgroundInert(true)
+  nextTick(() => {
+    containerRef.value?.focus({ preventScroll: true })
+  })
 }
 
 function deactivateScreensaver() {
@@ -530,7 +552,14 @@ function deactivateScreensaver() {
     styleToastTimer = null
   }
   styleToast.value = ''
-  document.body.style.overflow = previousBodyOverflow
+  setAppBackgroundInert(false)
+  const returnTarget = previouslyFocusedEl
+  previouslyFocusedEl = null
+  if (returnTarget && returnTarget.isConnected) {
+    nextTick(() => {
+      returnTarget.focus({ preventScroll: true })
+    })
+  }
 }
 
 watch(
@@ -572,9 +601,7 @@ onBeforeUnmount(() => {
   if (saveTimer) window.clearTimeout(saveTimer)
   if (savingHideTimer) window.clearTimeout(savingHideTimer)
   if (styleToastTimer) window.clearTimeout(styleToastTimer)
-  if (props.open) {
-    document.body.style.overflow = previousBodyOverflow
-  }
+  setAppBackgroundInert(false)
 })
 </script>
 
@@ -587,13 +614,15 @@ onBeforeUnmount(() => {
         role="dialog"
         aria-modal="true"
         aria-label="全屏电子时钟屏保"
-        class="fixed inset-0 z-50 overflow-hidden select-none flex items-center justify-center"
+        tabindex="-1"
+        class="fixed inset-0 z-50 overflow-hidden overscroll-contain select-none flex items-center justify-center focus:outline-none"
         :class="[
           !hudVisible && !settingsOpen ? 'cursor-none' : 'cursor-default',
           isUsingImage ? 'clock-bg-oled' : activePreset.className,
         ]"
         @mousemove="revealHud(false)"
         @pointerdown="revealHud(true)"
+        @wheel="handleBackdropWheel"
         @dblclick.self="toggleFullscreen"
       >
         <!-- Layer 1: Custom Wallpaper Image -->
@@ -711,5 +740,18 @@ onBeforeUnmount(() => {
 .toast-fade-leave-to {
   opacity: 0;
   transform: translate(-50%, 10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screensaver-fade-enter-active,
+  .screensaver-fade-leave-active,
+  .toast-fade-enter-active,
+  .toast-fade-leave-active {
+    transition: opacity 0.1s ease;
+  }
+  .toast-fade-enter-from,
+  .toast-fade-leave-to {
+    transform: translate(-50%, 0);
+  }
 }
 </style>

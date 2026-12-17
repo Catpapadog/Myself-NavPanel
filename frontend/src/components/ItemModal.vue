@@ -777,6 +777,7 @@ async function handleSubmit() {
             <span class="relative inline-flex items-center shrink-0">
               <input
                 type="checkbox"
+                switch
                 role="switch"
                 :checked="Boolean(form.check_status)"
                 class="sr-only peer"
@@ -800,6 +801,7 @@ async function handleSubmit() {
             <span class="relative inline-flex items-center shrink-0">
               <input
                 type="checkbox"
+                switch
                 role="switch"
                 :checked="Boolean(form.open_in_new_tab)"
                 class="sr-only peer"

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
 import {
   ArrowDown,
@@ -72,6 +72,7 @@ const canFillCurrentAsRemote = computed(
 
 // Group management state
 const groupListRef = ref(null)
+const editGroupInputRef = ref(null)
 const localGroups = ref([])
 const newGroupName = ref('')
 const addingGroup = ref(false)
@@ -355,6 +356,13 @@ function startEditGroup(group) {
   resetDeleteConfirm()
   editingGroupId.value = group.id
   editingGroupName.value = group.name
+  nextTick(() => {
+    const inputEl = Array.isArray(editGroupInputRef.value)
+      ? editGroupInputRef.value[0]
+      : editGroupInputRef.value
+    inputEl?.focus()
+    inputEl?.select()
+  })
 }
 
 function cancelEditGroup() {
@@ -801,6 +809,7 @@ async function handleCleanupOrphanIcons() {
                 id="setting-search-engine"
                 v-model="localSettings.search_engine"
                 type="text"
+                inputmode="url"
                 placeholder="https://www.google.com/search?q="
                 class="w-full h-9 px-3 rounded-xl text-xs font-mono bg-white dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
               />
@@ -957,29 +966,33 @@ async function handleCleanupOrphanIcons() {
             >
               <template v-if="editingGroupId === group.id">
                 <input
+                  ref="editGroupInputRef"
                   v-model="editingGroupName"
                   type="text"
                   maxlength="64"
-                  class="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-white/[0.07] border border-blue-500/60 outline-none"
+                  aria-label="修改分类名称"
+                  class="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-white/[0.07] border border-blue-500/60 focus:ring-2 focus:ring-blue-500/20 outline-none"
                   @keydown.enter.prevent="saveEditGroup(group)"
                   @keydown.esc.prevent="cancelEditGroup"
                 />
                 <div class="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    class="w-7 h-7 rounded-lg flex items-center justify-center bg-blue-500 text-white hover:bg-blue-600 transition-colors cursor-pointer"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center bg-blue-500 text-white hover:bg-blue-600 transition-colors cursor-pointer bento-focus"
                     title="保存名称"
+                    aria-label="保存分类名称"
                     @click="saveEditGroup(group)"
                   >
-                    <Check class="w-3.5 h-3.5" />
+                    <Check class="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                    class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
                     title="取消"
+                    aria-label="取消重命名"
                     @click="cancelEditGroup"
                   >
-                    <X class="w-3.5 h-3.5" />
+                    <X class="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </template>

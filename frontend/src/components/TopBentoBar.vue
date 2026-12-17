@@ -160,15 +160,14 @@ onBeforeUnmount(() => {
   <header class="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
     <!-- Card 1: Brand Title + Minimal Digital Clock (Click for Fullscreen Clock Screensaver) (+ Mobile Actions) -->
     <div
-      class="bento-surface bento-card-interactive group/clock relative rounded-2xl px-4 py-3.5 sm:py-3.5 sm:min-h-[92px] flex items-center justify-between sm:justify-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-blue-500/60"
-      title="点击进入全屏电子时钟屏保"
-      @click="emit('open-clock')"
+      class="bento-surface bento-card-interactive group/clock relative rounded-2xl pr-3.5 sm:pr-0 sm:min-h-[92px] flex items-center justify-between sm:justify-center gap-2 sm:gap-0 focus-within:ring-2 focus-within:ring-blue-500/60"
     >
       <button
         type="button"
-        class="flex flex-col items-start sm:items-center gap-1.5 min-w-0 flex-1 sm:w-full text-left sm:text-center cursor-pointer rounded-xl focus:outline-none"
+        class="flex flex-col items-start sm:items-center justify-center gap-1.5 min-w-0 flex-1 sm:w-full h-full pl-4 py-3.5 sm:px-4 sm:py-3.5 text-left sm:text-center cursor-pointer rounded-2xl focus:outline-none"
+        title="点击进入全屏电子时钟屏保"
         aria-label="进入全屏电子时钟屏保"
-        @click.stop="emit('open-clock')"
+        @click="emit('open-clock')"
       >
         <div class="flex items-center gap-1.5 max-w-full leading-snug">
           <span
@@ -205,9 +204,10 @@ onBeforeUnmount(() => {
       </span>
 
       <!-- Mobile Action Buttons (hidden on sm+) -->
-      <div class="flex sm:hidden items-center gap-1 shrink-0" @click.stop>
+      <div class="flex sm:hidden items-center gap-1 shrink-0">
         <button
           type="button"
+          :aria-pressed="isRemoteMode"
           class="w-8 h-8 rounded-xl flex items-center justify-center transition-colors cursor-pointer bento-focus"
           :class="
             isRemoteMode
@@ -218,8 +218,8 @@ onBeforeUnmount(() => {
           :aria-label="isRemoteMode ? '当前远程模式，点击切换内网模式' : '当前内网模式，点击切换远程模式'"
           @click="emit('toggle-network-mode')"
         >
-          <Globe v-if="isRemoteMode" class="w-4 h-4" />
-          <Home v-else class="w-4 h-4" />
+          <Globe v-if="isRemoteMode" class="w-4 h-4" aria-hidden="true" />
+          <Home v-else class="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           aria-label="打开面板设置"
           @click="emit('open-settings')"
         >
-          <Settings class="w-4 h-4" />
+          <Settings class="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -237,11 +237,12 @@ onBeforeUnmount(() => {
           aria-label="切换深浅色主题"
           @click="emit('toggle-theme')"
         >
-          <Sun v-if="theme === 'dark'" class="w-4 h-4" />
-          <Moon v-else class="w-4 h-4" />
+          <Sun v-if="theme === 'dark'" class="w-4 h-4" aria-hidden="true" />
+          <Moon v-else class="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
+          :aria-pressed="editMode"
           class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-xs font-medium transition-all cursor-pointer bento-focus"
           :class="
             editMode
@@ -252,8 +253,8 @@ onBeforeUnmount(() => {
           aria-label="切换编辑模式"
           @click="emit('toggle-edit')"
         >
-          <Check v-if="editMode" class="w-3.5 h-3.5" />
-          <Pencil v-else class="w-3.5 h-3.5" />
+          <Check v-if="editMode" class="w-3.5 h-3.5" aria-hidden="true" />
+          <Pencil v-else class="w-3.5 h-3.5" aria-hidden="true" />
           <span v-if="editMode">完成</span>
         </button>
       </div>
@@ -266,15 +267,16 @@ onBeforeUnmount(() => {
       <!-- Center: Smart Search Box -->
       <div class="relative flex-1 min-w-0 group/search">
         <Search
-          class="w-4 h-4 text-slate-400 dark:text-slate-500 group-focus-within/search:text-blue-500 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          class="w-4 h-4 text-slate-500 dark:text-slate-500 group-focus-within/search:text-blue-500 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          aria-hidden="true"
         />
         <input
           ref="searchInputRef"
-          type="text"
+          type="search"
           :value="searchQuery"
           placeholder="搜索本地服务，或按 Enter 网页搜索..."
           aria-label="搜索服务或网页"
-          class="w-full h-10 pl-10 pr-28 rounded-xl text-sm bg-slate-100/85 dark:bg-white/[0.045] border border-black/[0.04] dark:border-white/[0.06] hover:border-black/[0.08] dark:hover:border-white/[0.10] focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/15 focus:bg-white dark:focus:bg-[#1C1C22] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition-all"
+          class="w-full h-10 pl-10 pr-28 rounded-xl text-sm bg-slate-100/85 dark:bg-white/[0.045] border border-black/[0.05] dark:border-white/[0.06] hover:border-black/[0.09] dark:hover:border-white/[0.10] focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/15 focus:bg-white dark:focus:bg-[#1C1C22] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 outline-none transition-all [&::-webkit-search-cancel-button]:hidden"
           @input="emit('update:searchQuery', $event.target.value)"
           @keydown="handleInputKeydown"
         />
@@ -282,11 +284,11 @@ onBeforeUnmount(() => {
           <button
             v-if="hasQuery"
             type="button"
-            class="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            class="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer bento-focus"
             aria-label="清空搜索"
             @click="clearSearch"
           >
-            <X class="w-3.5 h-3.5" />
+            <X class="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <span
             v-if="hasQuery && hasLocalMatch"
@@ -303,7 +305,7 @@ onBeforeUnmount(() => {
           </span>
           <kbd
             v-else
-            class="hidden sm:inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 text-[11px] font-mono rounded-md bg-white/80 dark:bg-white/[0.07] border border-black/[0.07] dark:border-white/[0.09] text-slate-400 dark:text-slate-400 shadow-[0_1px_0_rgba(0,0,0,0.04)] select-none"
+            class="hidden sm:inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 text-[11px] font-mono rounded-md bg-white/90 dark:bg-white/[0.07] border border-black/[0.08] dark:border-white/[0.09] text-slate-500 dark:text-slate-400 shadow-[0_1px_0_rgba(0,0,0,0.04)] select-none"
           >
             /
           </kbd>
@@ -315,6 +317,7 @@ onBeforeUnmount(() => {
         <!-- Network Mode Toggle (LAN / Remote Tailscale) -->
         <button
           type="button"
+          :aria-pressed="isRemoteMode"
           class="h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer bento-focus"
           :class="
             isRemoteMode
@@ -325,8 +328,8 @@ onBeforeUnmount(() => {
           :aria-label="isRemoteMode ? '当前远程模式，点击切换内网模式' : '当前内网模式，点击切换远程模式'"
           @click="emit('toggle-network-mode')"
         >
-          <Globe v-if="isRemoteMode" class="w-3.5 h-3.5" />
-          <Home v-else class="w-3.5 h-3.5" />
+          <Globe v-if="isRemoteMode" class="w-3.5 h-3.5" aria-hidden="true" />
+          <Home v-else class="w-3.5 h-3.5" aria-hidden="true" />
           <span>{{ isRemoteMode ? '远程' : '内网' }}</span>
         </button>
 
@@ -338,7 +341,7 @@ onBeforeUnmount(() => {
           aria-label="打开面板设置"
           @click="emit('open-settings')"
         >
-          <Settings class="w-4 h-4" />
+          <Settings class="w-4 h-4" aria-hidden="true" />
         </button>
 
         <!-- Theme Toggle -->
@@ -349,13 +352,14 @@ onBeforeUnmount(() => {
           aria-label="切换深浅色主题"
           @click="emit('toggle-theme')"
         >
-          <Sun v-if="theme === 'dark'" class="w-4 h-4" />
-          <Moon v-else class="w-4 h-4" />
+          <Sun v-if="theme === 'dark'" class="w-4 h-4" aria-hidden="true" />
+          <Moon v-else class="w-4 h-4" aria-hidden="true" />
         </button>
 
         <!-- Edit Mode Toggle -->
         <button
           type="button"
+          :aria-pressed="editMode"
           class="h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium border transition-all cursor-pointer bento-focus"
           :class="
             editMode
@@ -365,8 +369,8 @@ onBeforeUnmount(() => {
           :title="editMode ? '完成编辑' : '编辑卡片布局'"
           @click="emit('toggle-edit')"
         >
-          <Check v-if="editMode" class="w-3.5 h-3.5" />
-          <Pencil v-else class="w-3.5 h-3.5" />
+          <Check v-if="editMode" class="w-3.5 h-3.5" aria-hidden="true" />
+          <Pencil v-else class="w-3.5 h-3.5" aria-hidden="true" />
           <span>{{ editMode ? '完成' : '编辑' }}</span>
         </button>
       </div>
