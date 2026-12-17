@@ -1,6 +1,6 @@
 # catpapadog-navpanel 接口与数据协作文档
 
-> 本文档严格依据当前项目源码（`v1.2.4`）编写，覆盖全部数据表结构、环境变量、26 个后端 API 接口、静态安全策略及前后端调用映射，供后续功能扩展与维护直接查阅。
+> 本文档严格依据当前项目源码（`v1.2.5`）编写，覆盖全部数据表结构、环境变量、26 个后端 API 接口、静态安全策略及前后端调用映射，供后续功能扩展与维护直接查阅。
 
 ---
 
@@ -55,7 +55,7 @@
 | `icon_type` | `TEXT` | `DEFAULT 'lucide'` | 图标类型：`'lucide'`（内置图标）或 `'local'`（本地图片或合法 HTTP/HTTPS URL） |
 | `icon_value` | `TEXT` | `DEFAULT 'Globe'` | Lucide 图标名（如 `'Server'`）或本地图标路径（如 `'/uploads/icons/<md5>.png'`，校验安全单斜杠相对路径或 `http/https`），1~512 字符 |
 | `icon_color` | `TEXT` | `DEFAULT '#3B82F6'` | 图标与卡片强调色（HEX/颜色字符串，1~32 字符） |
-| `size` | `TEXT` | `DEFAULT '1x1'` | Bento 卡片栅格尺寸：`'1x1'` \| `'2x1'` \| `'1x2'` \| `'2x2'`（`widget_stats` 固定为 `'1x2'`） |
+| `size` | `TEXT` | `DEFAULT '1x1'` | Bento 卡片栅格尺寸：服务卡片支持 `'1x1'` \| `'2x1'` \| `'1x2'` \| `'2x2'`；`widget_stats` 支持 `'1x2'`（竖卡）或 `'5x1'`（横版满宽仪表条） |
 | `sort_order` | `INTEGER` | `DEFAULT 0` | 同分组内排序权重（升序排列；新建或跨组未传时取目标分组 `MAX(sort_order) + 1`） |
 | `check_status` | `INTEGER` | `DEFAULT 1` | 是否参与在线状态探活：`1` 启用，`0` 关闭（`card_type != 'service'` 时强制为 `0`） |
 | `open_in_new_tab` | `INTEGER` | `DEFAULT 1` | 点击是否在新标签页打开：`1` 是，`0` 否 |

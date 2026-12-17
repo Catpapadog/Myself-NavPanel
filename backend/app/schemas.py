@@ -13,7 +13,9 @@ OptionalUrl = Annotated[str, StringConstraints(strip_whitespace=True, max_length
 TrimmedSubtitle = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 TrimmedIconValue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
 TrimmedColor = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
-CardSize = Literal["1x1", "2x1", "1x2", "2x2"]
+CardSize = Literal["1x1", "2x1", "1x2", "2x2", "5x1"]
+SERVICE_CARD_SIZES = ("1x1", "2x1", "1x2", "2x2")
+WIDGET_CARD_SIZES = ("1x2", "5x1")
 CardType = Literal["service", "widget_stats"]
 
 SettingValue = str | int | float | bool
@@ -113,12 +115,16 @@ class ItemCreate(BaseModel):
     @model_validator(mode="after")
     def validate_card_type_rules(self) -> "ItemCreate":
         if self.card_type == "service":
+            if self.size not in SERVICE_CARD_SIZES:
+                raise ValueError("服务卡片仅支持 1x1 / 2x1 / 1x2 / 2x2 尺寸")
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
             validate_http_url(self.url)
             if self.alt_url:
                 validate_http_url(self.alt_url, "远程访问地址")
         else:
+            if self.size not in WIDGET_CARD_SIZES:
+                self.size = "1x2"
             if self.url:
                 validate_http_url(self.url)
             if self.alt_url:
@@ -237,12 +243,16 @@ class BackupItem(BaseModel):
     @model_validator(mode="after")
     def validate_card_type_rules(self) -> "BackupItem":
         if self.card_type == "service":
+            if self.size not in SERVICE_CARD_SIZES:
+                self.size = "1x1"
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
             validate_http_url(self.url)
             if self.alt_url:
                 validate_http_url(self.alt_url, "远程访问地址")
         else:
+            if self.size not in WIDGET_CARD_SIZES:
+                self.size = "1x2"
             if self.url:
                 validate_http_url(self.url)
             if self.alt_url:

@@ -20,7 +20,14 @@ const props = defineProps({
   paused: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['edit', 'delete'])
+const emit = defineEmits(['edit', 'delete', 'toggle-size'])
+
+const isWideBar = computed(() => props.item?.size === '5x1')
+const gridSpanClass = computed(() =>
+  isWideBar.value
+    ? 'col-span-2 sm:col-span-3 md:col-span-4 lg:col-span-5 row-span-2 sm:row-span-1'
+    : 'col-span-1 row-span-2'
+)
 
 const parsedConfig = computed(() => parseStatsWidgetConfig(props.item?.widget_config))
 const refreshInterval = computed(() => parsedConfig.value.refresh_interval)
@@ -131,6 +138,22 @@ const diskMetrics = computed(() => {
 
 const singleDiskAllMetrics = computed(() => [...cpuMemMetrics.value, ...diskMetrics.value])
 
+const wideBarMetrics = computed(() => {
+  const s = displayStatus.value
+  return [
+    buildMetricItem('cpu', 'CPU 占用', s?.cpu_percent ?? null),
+    buildMetricItem('mem', '内存占用', s?.memory_percent ?? null),
+    ...diskMetrics.value,
+  ]
+})
+
+const wideBarGridClass = computed(() => {
+  const count = wideBarMetrics.value.length
+  if (count <= 3) return 'grid-cols-2 sm:grid-cols-3 gap-x-4 sm:gap-x-5 gap-y-2'
+  if (count === 4) return 'grid-cols-2 sm:grid-cols-4 gap-x-4 lg:gap-x-5 gap-y-2'
+  return 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-3.5 gap-y-1.5'
+})
+
 const diskFreeText = computed(() => {
   const free = displayStatus.value?.disk_free_gb
   if (free == null || Number.isNaN(Number(free))) {
@@ -170,16 +193,150 @@ function handleEditClick(e) {
 
 <template>
   <div
-    class="relative h-full col-span-1 row-span-2"
-    :class="!preview ? 'sortable-item' : ''"
+    class="relative h-full"
+    :class="[!preview ? 'sortable-item' : '', gridSpanClass]"
     :data-id="item.id"
   >
+    <!-- ==================== 5x1 Full-Width Horizontal Dashboard Bar ==================== -->
     <article
-      class="group relative flex flex-col h-full w-full rounded-2xl bento-surface select-none overflow-hidden cursor-default"
+      v-if="isWideBar"
+      class="group relative flex flex-col sm:flex-row sm:items-center h-full w-full rounded-2xl bento-surface select-none overflow-hidden gap-2.5 sm:gap-4 px-3.5 sm:px-4 py-3"
       :class="[
         editMode && !preview
-          ? 'pt-10 pb-2.5 px-3.5 ring-1 ring-blue-500/25 dark:ring-blue-400/25'
-          : 'p-3.5',
+          ? 'pt-10 sm:pt-3 sm:pr-36 cursor-grab active:cursor-grabbing ring-1 ring-blue-500/25 dark:ring-blue-400/25'
+          : 'cursor-default',
+      ]"
+    >
+      <!-- Subtle Brand-Tinted Corner Aura -->
+      <div
+        class="pointer-events-none absolute inset-0 opacity-40 dark:opacity-55 transition-opacity duration-300"
+        :style="cardAuraStyle"
+        aria-hidden="true"
+      />
+
+      <!-- Left Identity & Total Available Storage -->
+      <div class="relative z-[1] flex items-center justify-between sm:justify-start gap-2.5 shrink-0 sm:min-w-[124px]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div
+            class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+            :style="iconDockStyle"
+          >
+            <Activity class="w-[18px] h-[18px]" :stroke-width="2.1" />
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-[14px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 truncate leading-tight">
+              {{ item.title || '系统状态' }}
+            </h3>
+            <div class="flex items-center gap-1 mt-0.5 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+              <HardDrive class="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+              <span class="truncate">{{ diskFreeText }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mobile Actions (shown on < sm in normal mode) -->
+        <div v-if="!editMode" class="flex sm:hidden items-center gap-0.5 shrink-0">
+          <button
+            v-if="!preview"
+            type="button"
+            class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer bento-focus"
+            title="修改组件信息"
+            aria-label="修改组件信息"
+            @click="handleEditClick"
+          >
+            <Pencil class="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors bento-focus"
+            :class="preview ? 'pointer-events-none opacity-65' : 'cursor-pointer'"
+            :tabindex="preview ? -1 : undefined"
+            title="手动刷新系统状态"
+            aria-label="手动刷新系统状态"
+            @click="handleManualRefresh"
+          >
+            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshing }" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Hairline Vertical Divider (Desktop/Tablet) -->
+      <div
+        class="hidden sm:block relative z-[1] w-px self-stretch my-1 bg-black/[0.06] dark:bg-white/[0.08] shrink-0"
+        aria-hidden="true"
+      />
+
+      <!-- Center Horizontal Metrics Grid -->
+      <div
+        class="relative z-[1] flex-1 min-w-0 grid items-center"
+        :class="wideBarGridClass"
+      >
+        <div
+          v-for="metric in wideBarMetrics"
+          :key="metric.key"
+          class="space-y-1.5 min-w-0"
+          :title="metric.tooltip || undefined"
+        >
+          <div class="flex items-center justify-between gap-1.5 text-[11px] leading-none">
+            <span class="font-medium text-slate-500 dark:text-slate-400 truncate">
+              {{ metric.label }}
+            </span>
+            <span class="inline-flex items-center gap-1 tabular-nums shrink-0">
+              <span
+                v-if="metric.freeText"
+                class="hidden md:inline text-[10px] text-slate-400 dark:text-slate-500"
+              >
+                {{ metric.freeText }}
+              </span>
+              <span class="font-semibold" :class="metric.tone.textClass">
+                {{ metric.formatted }}
+              </span>
+            </span>
+          </div>
+          <progress
+            class="bento-progress"
+            :value="metric.percent"
+            max="100"
+            :aria-label="`${metric.label} ${metric.formatted}`"
+            :style="{ '--progress-bar-fill': metric.tone.fill }"
+          />
+        </div>
+      </div>
+
+      <!-- Right Desktop Actions (Normal Mode Only) -->
+      <div v-if="!editMode" class="hidden sm:flex relative z-[1] items-center gap-0.5 shrink-0">
+        <button
+          v-if="!preview"
+          type="button"
+          class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-150 cursor-pointer bento-focus"
+          title="修改组件信息"
+          aria-label="修改组件信息"
+          @click="handleEditClick"
+        >
+          <Pencil class="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors bento-focus"
+          :class="preview ? 'pointer-events-none opacity-65' : 'cursor-pointer'"
+          :tabindex="preview ? -1 : undefined"
+          title="手动刷新系统状态"
+          aria-label="手动刷新系统状态"
+          @click="handleManualRefresh"
+        >
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': refreshing }" />
+        </button>
+      </div>
+    </article>
+
+    <!-- ==================== 1x2 Tall Vertical Bento Widget ==================== -->
+    <article
+      v-else
+      class="group relative flex flex-col h-full w-full rounded-2xl bento-surface select-none overflow-hidden"
+      :class="[
+        editMode && !preview
+          ? 'pt-10 pb-2.5 px-3.5 cursor-grab active:cursor-grabbing ring-1 ring-blue-500/25 dark:ring-blue-400/25'
+          : 'p-3.5 cursor-default',
       ]"
     >
       <!-- Subtle Brand-Tinted Corner Aura -->
@@ -344,11 +501,12 @@ function handleEditClick(e) {
     <!-- Edit Mode Toolbar (Shared with ServiceCard.vue) -->
     <CardEditToolbar
       v-if="editMode && !preview"
-      size-label="1×2"
-      locked-size-title="系统状态组件固定为 1×2"
+      :size-label="isWideBar ? '5×1' : '1×2'"
+      :next-size-label="isWideBar ? '1×2' : '5×1'"
       :active="editMode"
       edit-title="编辑组件"
       delete-title="删除组件"
+      @toggle-size="emit('toggle-size', item)"
       @edit="emit('edit', item)"
       @delete="emit('delete', item)"
     />

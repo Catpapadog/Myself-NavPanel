@@ -55,7 +55,7 @@ watch(
       <GripVertical class="w-3.5 h-3.5" />
     </button>
 
-    <div class="flex items-center gap-0.5">
+    <div class="no-card-drag flex items-center gap-0.5">
       <button
         v-if="nextSizeLabel"
         type="button"

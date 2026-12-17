@@ -5,6 +5,8 @@ from fastapi import APIRouter, HTTPException, Query
 from app.database import get_db
 from app.routers.system import evict_probe_cache_item, invalidate_probe_cache
 from app.schemas import (
+    SERVICE_CARD_SIZES,
+    WIDGET_CARD_SIZES,
     ItemCreate,
     ItemOut,
     ItemReorderEntry,
@@ -197,6 +199,8 @@ async def update_item(item_id: int, payload: ItemUpdate):
         )
 
         if merged["card_type"] == "service":
+            if merged.get("size") not in SERVICE_CARD_SIZES:
+                raise HTTPException(status_code=422, detail="服务卡片仅支持 1x1 / 2x1 / 1x2 / 2x2 尺寸")
             if not (merged.get("url") or "").strip():
                 raise HTTPException(status_code=422, detail="服务卡片的访问地址不能为空")
             try:
@@ -207,6 +211,8 @@ async def update_item(item_id: int, payload: ItemUpdate):
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             merged["alt_url"] = (merged.get("alt_url") or "").strip()
         else:
+            if merged.get("size") not in WIDGET_CARD_SIZES:
+                merged["size"] = "1x2"
             merged["alt_url"] = ""
             merged["check_status"] = 0
 

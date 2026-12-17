@@ -255,8 +255,12 @@ function initSortables() {
     const instance = Sortable.create(el, {
       group: 'bento-cards',
       animation: 180,
-      handle: '.drag-handle',
+      delay: 180,
+      delayOnTouchOnly: true,
+      touchStartThreshold: 6,
       draggable: '.sortable-item',
+      filter: '.no-card-drag, input, textarea, select',
+      preventOnFilter: false,
       ghostClass: 'sortable-ghost',
       chosenClass: 'sortable-chosen',
       // Keep the trailing '+ 添加卡片' button pinned at the end while still allowing drops into empty groups
@@ -457,11 +461,13 @@ function openClockScreensaver() {
 }
 
 const CARD_SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
+const WIDGET_SIZE_ORDER = ['1x2', '5x1']
 
 async function handleToggleSize(item) {
-  if ((item.card_type || 'service') !== 'service') return
-  const currentIdx = CARD_SIZE_ORDER.indexOf(item.size)
-  const nextSize = CARD_SIZE_ORDER[(currentIdx + 1) % CARD_SIZE_ORDER.length]
+  const isWidgetCard = (item.card_type || 'service') === 'widget_stats'
+  const order = isWidgetCard ? WIDGET_SIZE_ORDER : CARD_SIZE_ORDER
+  const currentIdx = order.indexOf(item.size)
+  const nextSize = order[(currentIdx + 1) % order.length]
   try {
     const updated = await api.updateItem(item.id, { size: nextSize })
     items.value = items.value.map((i) => (i.id === item.id ? updated : i))
@@ -627,7 +633,7 @@ onBeforeUnmount(() => {
           class="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 bg-blue-500/[0.09] border border-blue-500/20 px-2.5 h-7 rounded-full shrink-0 select-none"
         >
           <span class="w-1.5 h-1.5 rounded-full bg-blue-500" aria-hidden="true" />
-          编辑中 · 拖拽手柄排序或切换尺寸
+          编辑中 · 按住卡片拖动排序或切换尺寸
         </span>
       </div>
 
@@ -692,6 +698,7 @@ onBeforeUnmount(() => {
                   :paused="clockScreensaverOpen"
                   @edit="openEditModal"
                   @delete="handleDeleteItem"
+                  @toggle-size="handleToggleSize"
                 />
                 <ServiceCard
                   v-else

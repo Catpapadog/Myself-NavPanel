@@ -49,17 +49,17 @@ const SIZE_OPTIONS = [
   { value: '2x2', shortLabel: '2×2', fullLabel: '2 × 2 大卡', previewClass: 'w-full max-w-[440px] h-[188px]' },
 ]
 
+const WIDGET_SIZE_OPTIONS = [
+  { value: '1x2', shortLabel: '1×2 竖卡', fullLabel: '1 × 2 竖卡', previewClass: 'w-[224px] h-[188px]' },
+  { value: '5x1', shortLabel: '5×1 横条', fullLabel: '5 × 1 满宽横条', previewClass: 'w-full h-[140px] sm:h-[88px]' },
+]
+
 const isEditing = computed(() => Boolean(props.item?.id))
 const isWidget = computed(() => form.card_type === 'widget_stats')
 
 const currentSizeOption = computed(() => {
   if (isWidget.value) {
-    return {
-      value: '1x2',
-      shortLabel: '1×2',
-      fullLabel: '1 × 2 固定',
-      previewClass: 'w-[224px] h-[188px]',
-    }
+    return WIDGET_SIZE_OPTIONS.find((opt) => opt.value === form.size) || WIDGET_SIZE_OPTIONS[0]
   }
   return SIZE_OPTIONS.find((opt) => opt.value === form.size) || SIZE_OPTIONS[0]
 })
@@ -79,7 +79,7 @@ const previewItem = computed(() => ({
       ? form.local_icon.trim()
       : form.lucide_icon || 'Server',
   icon_color: isWidget.value ? '#3B82F6' : form.icon_color || '#3B82F6',
-  size: isWidget.value ? '1x2' : form.size,
+  size: isWidget.value ? (form.size === '5x1' ? '5x1' : '1x2') : form.size,
   check_status: isWidget.value ? 0 : form.check_status ? 1 : 0,
   open_in_new_tab: isWidget.value ? 0 : form.open_in_new_tab ? 1 : 0,
   widget_config: isWidget.value
@@ -95,12 +95,14 @@ function switchCardType(nextType) {
     if (!form.title.trim()) {
       form.title = '系统状态'
     }
-    form.size = '1x2'
+    if (form.size !== '1x2' && form.size !== '5x1') {
+      form.size = '1x2'
+    }
   } else {
     if (form.title.trim() === '系统状态') {
       form.title = ''
     }
-    if (form.size === '1x2') {
+    if (form.size === '1x2' || form.size === '5x1') {
       form.size = '1x1'
     }
   }
@@ -148,7 +150,12 @@ function resetForm() {
     form.lucide_icon = !isLocal && ICON_MAP[rawVal] ? rawVal : 'Globe'
     form.local_icon = isLocal ? rawVal : ''
     form.icon_color = props.item.icon_color || '#3B82F6'
-    form.size = itemType === 'widget_stats' ? '1x2' : props.item.size || '1x1'
+    form.size =
+      itemType === 'widget_stats'
+        ? props.item.size === '5x1'
+          ? '5x1'
+          : '1x2'
+        : props.item.size || '1x1'
     form.check_status = itemType === 'widget_stats' ? 0 : (props.item.check_status ?? 1)
     form.open_in_new_tab = itemType === 'widget_stats' ? 0 : (props.item.open_in_new_tab ?? 1)
     form.refresh_interval = parsedWidgetCfg.refresh_interval
@@ -231,7 +238,7 @@ async function handleSubmit() {
       icon_type: 'lucide',
       icon_value: 'Activity',
       icon_color: '#3B82F6',
-      size: '1x2',
+      size: form.size === '5x1' ? '5x1' : '1x2',
       check_status: 0,
       open_in_new_tab: 0,
       widget_config: JSON.stringify({ refresh_interval: safeInterval }),
@@ -329,7 +336,7 @@ async function handleSubmit() {
           <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
             {{
               isWidget
-                ? '1×2 宿主机 CPU / 内存 / 存储监控小组件，支持自由拖拽排序'
+                ? '宿主机 CPU / 内存 / 多存储池监控组件，支持 1×2 竖卡与 5×1 满宽横条'
                 : '配置局域网服务入口与 Bento 视觉样式'
             }}
           </p>
@@ -463,6 +470,28 @@ async function handleSubmit() {
                   {{ g.name }}
                 </option>
               </select>
+            </div>
+          </div>
+
+          <div>
+            <span class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+              组件形态
+            </span>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                v-for="opt in WIDGET_SIZE_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="h-9 rounded-xl text-xs font-medium border transition-all cursor-pointer bento-focus"
+                :class="
+                  form.size === opt.value
+                    ? 'bg-blue-500/[0.12] border-blue-500 text-blue-600 dark:text-blue-400'
+                    : 'bg-slate-100/70 dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.07]'
+                "
+                @click="form.size = opt.value"
+              >
+                {{ opt.shortLabel }}
+              </button>
             </div>
           </div>
 

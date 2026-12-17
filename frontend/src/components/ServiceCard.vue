@@ -36,7 +36,7 @@ const parsedEffectiveUrl = computed(() => {
 })
 
 const safeHref = computed(() => {
-  if (props.preview) return undefined
+  if (props.preview || props.editMode) return undefined
   const parsed = parsedEffectiveUrl.value
   if (!parsed) return undefined
   if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -150,8 +150,8 @@ function handleCardClick(e) {
   >
     <a
       :href="safeHref"
-      :target="preview || !safeHref ? undefined : item.open_in_new_tab ? '_blank' : '_self'"
-      :rel="!preview && safeHref && item.open_in_new_tab ? 'noopener noreferrer' : undefined"
+      :target="preview || editMode || !safeHref ? undefined : item.open_in_new_tab ? '_blank' : '_self'"
+      :rel="!preview && !editMode && safeHref && item.open_in_new_tab ? 'noopener noreferrer' : undefined"
       :tabindex="preview ? -1 : undefined"
       class="group relative flex h-full w-full rounded-2xl bento-surface select-none overflow-hidden bento-focus"
       :class="[
@@ -159,7 +159,7 @@ function handleCardClick(e) {
         preview
           ? 'cursor-default'
           : editMode
-            ? 'cursor-default ring-1 ring-blue-500/25 dark:ring-blue-400/25'
+            ? 'cursor-grab active:cursor-grabbing ring-1 ring-blue-500/25 dark:ring-blue-400/25'
             : 'bento-card-interactive cursor-pointer',
         isTopMatch && !editMode && !preview
           ? 'ring-2 ring-blue-500/65 dark:ring-blue-400/65 border-blue-500/40'

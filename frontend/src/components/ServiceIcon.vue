@@ -36,7 +36,7 @@ watch(
     <img
       :src="iconValue"
       :alt="title || '服务图标'"
-      class="w-full h-full p-1.5 object-contain"
+      class="w-full h-full p-1.5 object-contain pointer-events-none select-none"
       loading="lazy"
       @error="loadError = true"
     />
