@@ -331,10 +331,10 @@ progress.bento-progress::-moz-progress-bar {
 @keyframes clockAuroraDrift {
   0%,
   100% {
-    background-position: 0% 50%, 100% 50%, 50% 50%;
+    transform: translate3d(-4%, -3%, 0) scale(1.06);
   }
   50% {
-    background-position: 100% 25%, 0% 75%, 50% 50%;
+    transform: translate3d(4%, 3%, 0) scale(1.12);
   }
 }
 
@@ -352,45 +352,72 @@ progress.bento-progress::-moz-progress-bar {
   background: #040406;
 }
 
+.clock-bg-aurora,
+.clock-bg-sunset,
+.clock-bg-ocean,
+.clock-bg-forest {
+  isolation: isolate;
+}
+
+.clock-bg-aurora::before,
+.clock-bg-sunset::before,
+.clock-bg-ocean::before,
+.clock-bg-forest::before {
+  content: '';
+  position: absolute;
+  inset: -16%;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
 .clock-bg-aurora {
   background-color: #070b17;
+  background-image: linear-gradient(135deg, #060914 0%, #0d1428 52%, #110d24 100%);
+}
+
+.clock-bg-aurora::before {
   background-image:
-    radial-gradient(ellipse 68% 58% at 22% 24%, rgba(56, 189, 248, 0.38), transparent 62%),
-    radial-gradient(ellipse 62% 55% at 78% 76%, rgba(139, 92, 246, 0.4), transparent 64%),
-    radial-gradient(ellipse 52% 45% at 62% 20%, rgba(16, 185, 129, 0.2), transparent 60%),
-    linear-gradient(135deg, #060914 0%, #0d1428 52%, #110d24 100%);
-  background-size: 160% 160%, 160% 160%, 140% 140%, 100% 100%;
+    radial-gradient(ellipse 68% 58% at 24% 26%, rgba(56, 189, 248, 0.38), transparent 62%),
+    radial-gradient(ellipse 62% 55% at 76% 74%, rgba(139, 92, 246, 0.4), transparent 64%),
+    radial-gradient(ellipse 52% 45% at 62% 22%, rgba(16, 185, 129, 0.2), transparent 60%);
   animation: clockAuroraDrift 24s ease-in-out infinite;
 }
 
 .clock-bg-sunset {
   background-color: #160912;
+  background-image: linear-gradient(145deg, #160912 0%, #27101f 50%, #10091a 100%);
+}
+
+.clock-bg-sunset::before {
   background-image:
     radial-gradient(ellipse 70% 58% at 24% 28%, rgba(251, 146, 60, 0.42), transparent 62%),
     radial-gradient(ellipse 65% 58% at 78% 74%, rgba(236, 72, 153, 0.34), transparent 64%),
-    radial-gradient(ellipse 52% 48% at 50% 88%, rgba(99, 102, 241, 0.26), transparent 60%),
-    linear-gradient(145deg, #160912 0%, #27101f 50%, #10091a 100%);
-  background-size: 155% 155%, 155% 155%, 140% 140%, 100% 100%;
+    radial-gradient(ellipse 52% 48% at 50% 86%, rgba(99, 102, 241, 0.26), transparent 60%);
   animation: clockAuroraDrift 26s ease-in-out infinite;
 }
 
 .clock-bg-ocean {
   background-color: #04101a;
+  background-image: linear-gradient(150deg, #030e18 0%, #072030 52%, #030b14 100%);
+}
+
+.clock-bg-ocean::before {
   background-image:
-    radial-gradient(ellipse 66% 56% at 25% 22%, rgba(14, 165, 233, 0.36), transparent 62%),
-    radial-gradient(ellipse 62% 56% at 76% 78%, rgba(20, 184, 166, 0.32), transparent 64%),
-    linear-gradient(150deg, #030e18 0%, #072030 52%, #030b14 100%);
-  background-size: 155% 155%, 155% 155%, 100% 100%;
+    radial-gradient(ellipse 66% 56% at 25% 24%, rgba(14, 165, 233, 0.36), transparent 62%),
+    radial-gradient(ellipse 62% 56% at 76% 76%, rgba(20, 184, 166, 0.32), transparent 64%);
   animation: clockAuroraDrift 28s ease-in-out infinite;
 }
 
 .clock-bg-forest {
   background-color: #05100b;
+  background-image: linear-gradient(145deg, #05110c 0%, #0b1e16 54%, #050b08 100%);
+}
+
+.clock-bg-forest::before {
   background-image:
     radial-gradient(ellipse 66% 56% at 24% 28%, rgba(16, 185, 129, 0.32), transparent 62%),
-    radial-gradient(ellipse 62% 54% at 78% 72%, rgba(132, 204, 22, 0.2), transparent 62%),
-    linear-gradient(145deg, #05110c 0%, #0b1e16 54%, #050b08 100%);
-  background-size: 155% 155%, 155% 155%, 100% 100%;
+    radial-gradient(ellipse 62% 54% at 78% 72%, rgba(132, 204, 22, 0.2), transparent 62%);
   animation: clockAuroraDrift 30s ease-in-out infinite;
 }
 
@@ -427,10 +454,10 @@ progress.bento-progress::-moz-progress-bar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clock-bg-aurora,
-  .clock-bg-sunset,
-  .clock-bg-ocean,
-  .clock-bg-forest,
+  .clock-bg-aurora::before,
+  .clock-bg-sunset::before,
+  .clock-bg-ocean::before,
+  .clock-bg-forest::before,
   .clock-colon-pulse {
     animation: none;
   }

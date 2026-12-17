@@ -77,22 +77,22 @@ onBeforeUnmount(() => {
   >
     <!-- Static Top Half (shows NEXT/current value underneath) -->
     <div class="flip-half flip-half--top">
-      <span class="flip-digit">{{ currentVal }}</span>
+      <div class="flip-digit"><span class="flip-digit-text">{{ currentVal }}</span></div>
     </div>
 
     <!-- Static Bottom Half (shows PREVIOUS value until lower flap lands) -->
     <div class="flip-half flip-half--bottom">
-      <span class="flip-digit">{{ flipping ? previousVal : currentVal }}</span>
+      <div class="flip-digit"><span class="flip-digit-text">{{ flipping ? previousVal : currentVal }}</span></div>
     </div>
 
     <!-- Animated Upper Flap (folds down showing PREVIOUS value) -->
     <div v-if="flipping" class="flip-flap flip-flap--top">
-      <span class="flip-digit">{{ previousVal }}</span>
+      <div class="flip-digit"><span class="flip-digit-text">{{ previousVal }}</span></div>
     </div>
 
     <!-- Animated Lower Flap (unfolds down showing NEXT/current value) -->
     <div v-if="flipping" class="flip-flap flip-flap--bottom">
-      <span class="flip-digit">{{ currentVal }}</span>
+      <div class="flip-digit"><span class="flip-digit-text">{{ currentVal }}</span></div>
     </div>
 
     <!-- Center Mechanical Split Line & Side Hinges -->
@@ -115,7 +115,6 @@ onBeforeUnmount(() => {
   height: var(--card-h);
   border-radius: var(--card-radius);
   perspective: 1100px;
-  font-variant-numeric: tabular-nums;
   box-shadow:
     0 24px 60px -16px rgba(0, 0, 0, 0.55),
     0 2px 10px rgba(0, 0, 0, 0.25);
@@ -156,7 +155,6 @@ onBeforeUnmount(() => {
   right: 0;
   height: 50%;
   overflow: hidden;
-  border: 1px solid var(--card-border);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -167,7 +165,7 @@ onBeforeUnmount(() => {
   background: var(--surface-top);
   border-top-left-radius: var(--card-radius);
   border-top-right-radius: var(--card-radius);
-  border-bottom: 0;
+  box-shadow: inset 0 1px 0 0 var(--card-border), inset 1px 0 0 0 var(--card-border), inset -1px 0 0 0 var(--card-border);
 }
 
 .flip-half--bottom,
@@ -176,7 +174,7 @@ onBeforeUnmount(() => {
   background: var(--surface-bottom);
   border-bottom-left-radius: var(--card-radius);
   border-bottom-right-radius: var(--card-radius);
-  border-top: 0;
+  box-shadow: inset 0 -1px 0 0 var(--card-border), inset 1px 0 0 0 var(--card-border), inset -1px 0 0 0 var(--card-border);
 }
 
 .flip-digit {
@@ -184,13 +182,28 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   height: var(--card-h);
-  line-height: var(--card-h);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: proportional-nums;
   font-size: var(--card-font);
   font-weight: 700;
-  letter-spacing: -0.04em;
+  line-height: 1;
+  letter-spacing: -0.02em;
   color: var(--flip-text-color);
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+
+.flip-digit-text {
+  display: inline-block;
+  padding-right: 0.02em;
+  text-box: trim-both cap alphabetic;
+}
+
+@supports not (text-box: trim-both cap alphabetic) {
+  .flip-digit-text {
+    transform: translateY(-0.065em);
+  }
 }
 
 .flip-half--top .flip-digit,

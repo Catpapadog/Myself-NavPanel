@@ -1,14 +1,46 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
 import { AlertCircle, CheckCircle2, Info, LayoutGrid, Plus, SearchX } from 'lucide-vue-next'
 import { api } from './api'
 import TopBentoBar from './components/TopBentoBar.vue'
 import ServiceCard from './components/ServiceCard.vue'
 import WidgetStatsCard from './components/WidgetStatsCard.vue'
-import ItemModal from './components/ItemModal.vue'
-import SettingsDrawer from './components/SettingsDrawer.vue'
-import ClockScreensaver from './components/ClockScreensaver.vue'
+
+function createLazyComponent(loader, onLoadFail) {
+  return defineAsyncComponent({
+    loader,
+    onError(err, _retry, fail) {
+      onLoadFail?.(err)
+      fail()
+    },
+  })
+}
+
+const ItemModal = createLazyComponent(
+  () => import('./components/ItemModal.vue'),
+  () => {
+    itemModalOpen.value = false
+    itemModalLoaded.value = false
+    showToast('编辑弹窗加载失败，请刷新页面后重试', 'error')
+  }
+)
+const SettingsDrawer = createLazyComponent(
+  () => import('./components/SettingsDrawer.vue'),
+  () => {
+    settingsDrawerOpen.value = false
+    settingsDrawerLoaded.value = false
+    showToast('设置面板加载失败，请刷新页面后重试', 'error')
+  }
+)
+const ClockScreensaver = createLazyComponent(
+  () => import('./components/ClockScreensaver.vue'),
+  () => {
+    clockScreensaverOpen.value = false
+    clockScreensaverLoaded.value = false
+    showToast('时钟屏保加载失败，请刷新页面后重试', 'error')
+  }
+)
 
 const groups = ref([])
 const items = ref([])
@@ -28,10 +60,13 @@ const searchQuery = ref('')
 const editMode = ref(false)
 
 const itemModalOpen = ref(false)
+const itemModalLoaded = ref(false)
 const editingItem = ref(null)
 const modalDefaultGroupId = ref(undefined)
 const settingsDrawerOpen = ref(false)
+const settingsDrawerLoaded = ref(false)
 const clockScreensaverOpen = ref(false)
+const clockScreensaverLoaded = ref(false)
 
 const toast = ref(null)
 const toastRef = ref(null)
@@ -68,6 +103,20 @@ function showToast(text, type = 'info') {
 function applyTheme(theme) {
   const isDark = theme !== 'light'
   document.documentElement.classList.toggle('dark', isDark)
+  try {
+    localStorage.setItem('bentonas-theme', isDark ? 'dark' : 'light')
+  } catch {
+    // ignore storage quota/privacy mode failures
+  }
+}
+
+function isSafeHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 const isCompact = computed(() => settings.value.density !== 'comfortable')
@@ -151,12 +200,12 @@ const groupedSections = computed(() => {
   return sections
 })
 
-// First visible matched service card (with non-empty URL) for Smart Enter highlight & direct launch
+// First visible matched service card (with safe http/https URL) for Smart Enter highlight & direct launch
 const topMatchItem = computed(() => {
   if (!normalizedQuery.value) return null
   for (const section of groupedSections.value) {
     const match = section.items.find(
-      (item) => (item.card_type || 'service') === 'service' && Boolean((item.url || '').trim())
+      (item) => (item.card_type || 'service') === 'service' && isSafeHttpUrl(item.url)
     )
     if (match) return match
   }
@@ -178,43 +227,86 @@ function destroySortables() {
   sortableInstances.clear()
 }
 
+function parseGroupIdAttr(raw) {
+  if (raw === undefined || raw === null || raw === '') return null
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : null
+}
+
+function collectSortableIds(container) {
+  return Array.from(container.querySelectorAll(':scope > .sortable-item'))
+    .map((node) => Number(node.dataset.id))
+    .filter((id) => Number.isFinite(id))
+}
+
 function initSortables() {
   destroySortables()
   if (!editMode.value || normalizedQuery.value) return
 
   for (const [sectionKey, el] of gridRefs.entries()) {
     const instance = Sortable.create(el, {
+      group: 'bento-cards',
       animation: 180,
       handle: '.drag-handle',
       draggable: '.sortable-item',
       ghostClass: 'sortable-ghost',
       chosenClass: 'sortable-chosen',
-      onMove: (evt) => evt.related.classList.contains('sortable-item'),
+      // Keep the trailing '+ 添加卡片' button pinned at the end while still allowing drops into empty groups
+      onMove: (evt) =>
+        !evt.related ||
+        evt.related.classList.contains('sortable-item') ||
+        evt.willInsertAfter === false,
       onEnd: async (evt) => {
-        const orderedIds = Array.from(el.querySelectorAll('.sortable-item'))
-          .map((node) => Number(node.dataset.id))
-          .filter((id) => Number.isFinite(id))
+        const fromEl = evt.from
+        const toEl = evt.to
+        if (!fromEl || !toEl) return
 
-        // Restore raw DOM position before Vue patches keyed v-for children
+        const isCrossGroup = fromEl !== toEl
+        const toIds = collectSortableIds(toEl)
+        const fromIds = isCrossGroup ? collectSortableIds(fromEl) : []
+        const toGroupId = parseGroupIdAttr(toEl.dataset.groupId)
+
+        // Restore raw DOM position before Vue patches keyed v-for children across groups
         if (
           evt.oldIndex != null &&
           evt.newIndex != null &&
-          evt.oldIndex !== evt.newIndex &&
-          evt.from
+          (isCrossGroup || evt.oldIndex !== evt.newIndex)
         ) {
           evt.item.remove()
-          evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] || null)
+          fromEl.insertBefore(evt.item, fromEl.children[evt.oldIndex] || null)
         }
 
-        if (!orderedIds.length) return
+        if (!isCrossGroup && evt.oldIndex === evt.newIndex) return
+        if (!toIds.length && !fromIds.length) return
 
-        const payload = orderedIds.map((id, idx) => ({ id, sort_order: idx }))
-        // Optimistically update local items sort_order
-        const orderMap = new Map(payload.map((p) => [p.id, p.sort_order]))
+        const payload = []
+        const updateMap = new Map()
+
+        toIds.forEach((id, idx) => {
+          const entry = isCrossGroup
+            ? { id, sort_order: idx, group_id: toGroupId }
+            : { id, sort_order: idx }
+          payload.push(entry)
+          updateMap.set(id, entry)
+        })
+
+        if (isCrossGroup) {
+          fromIds.forEach((id, idx) => {
+            const entry = { id, sort_order: idx }
+            payload.push(entry)
+            updateMap.set(id, entry)
+          })
+        }
+
+        // Optimistically update local items sort_order (and group_id on cross-group drag)
         items.value = items.value
-          .map((it) =>
-            orderMap.has(it.id) ? { ...it, sort_order: orderMap.get(it.id) } : it
-          )
+          .map((it) => {
+            const patch = updateMap.get(it.id)
+            if (!patch) return it
+            return 'group_id' in patch
+              ? { ...it, sort_order: patch.sort_order, group_id: patch.group_id }
+              : { ...it, sort_order: patch.sort_order }
+          })
           .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
 
         try {
@@ -229,8 +321,13 @@ function initSortables() {
   }
 }
 
+const hasSearchQuery = computed(() => Boolean(normalizedQuery.value))
+const sortableSectionSignature = computed(() =>
+  groupedSections.value.map((section) => section.key).join('|')
+)
+
 watch(
-  [editMode, groupedSections, normalizedQuery],
+  [editMode, hasSearchQuery, sortableSectionSignature],
   async () => {
     await nextTick()
     initSortables()
@@ -283,7 +380,7 @@ function handleSmartSearch({ forceWeb }) {
     !forceWeb &&
     topMatchItem.value &&
     (topMatchItem.value.card_type || 'service') === 'service' &&
-    Boolean((topMatchItem.value.url || '').trim())
+    isSafeHttpUrl(topMatchItem.value.url)
   ) {
     const target = topMatchItem.value
     if (target.open_in_new_tab) {
@@ -294,8 +391,10 @@ function handleSmartSearch({ forceWeb }) {
     return
   }
 
-  const engine =
-    settings.value.search_engine || 'https://www.google.com/search?q='
+  const rawEngine = (settings.value.search_engine || '').trim()
+  const engine = isSafeHttpUrl(rawEngine)
+    ? rawEngine
+    : 'https://www.google.com/search?q='
   window.open(`${engine}${encodeURIComponent(q)}`, '_blank', 'noopener,noreferrer')
 }
 
@@ -311,15 +410,27 @@ async function handleToggleTheme() {
 }
 
 function openAddModal(groupId = undefined) {
+  itemModalLoaded.value = true
   editingItem.value = null
   modalDefaultGroupId.value = groupId
   itemModalOpen.value = true
 }
 
 function openEditModal(item) {
+  itemModalLoaded.value = true
   editingItem.value = item
   modalDefaultGroupId.value = item.group_id
   itemModalOpen.value = true
+}
+
+function openSettingsDrawer() {
+  settingsDrawerLoaded.value = true
+  settingsDrawerOpen.value = true
+}
+
+function openClockScreensaver() {
+  clockScreensaverLoaded.value = true
+  clockScreensaverOpen.value = true
 }
 
 const CARD_SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
@@ -348,7 +459,8 @@ async function handleDeleteItem(item) {
 
 async function handleItemSaved() {
   await loadCoreData()
-  loadSystemMetrics(true)
+  // Rely on backend targeted cache invalidation so editing title/color/size/widget won't force re-probing all LAN services
+  loadSystemMetrics(false)
   showToast(editingItem.value ? '卡片已更新' : '已添加新卡片', 'success')
 }
 
@@ -392,11 +504,12 @@ onBeforeUnmount(() => {
         :has-local-match="Boolean(topMatchItem)"
         :theme="settings.theme"
         :edit-mode="editMode"
+        :paused="clockScreensaverOpen"
         @submit-search="handleSmartSearch"
         @toggle-theme="handleToggleTheme"
-        @open-settings="settingsDrawerOpen = true"
+        @open-settings="openSettingsDrawer"
         @toggle-edit="editMode = !editMode"
-        @open-clock="clockScreensaverOpen = true"
+        @open-clock="openClockScreensaver"
       />
 
       <!-- Category Pill Bar -->
@@ -537,6 +650,7 @@ onBeforeUnmount(() => {
             <!-- Compact 5-Column Bento Grid -->
             <div
               :ref="(el) => setGridRef(section.key, el)"
+              :data-group-id="section.id === null ? '' : String(section.id)"
               class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 grid-flow-dense gap-3"
               :class="isCompact ? 'auto-rows-[88px]' : 'auto-rows-[96px]'"
             >
@@ -545,6 +659,7 @@ onBeforeUnmount(() => {
                   v-if="item.card_type === 'widget_stats'"
                   :item="item"
                   :edit-mode="editMode"
+                  :paused="clockScreensaverOpen"
                   @edit="openEditModal"
                   @delete="handleDeleteItem"
                 />
@@ -622,8 +737,9 @@ onBeforeUnmount(() => {
       </main>
     </div>
 
-    <!-- Add / Edit Service Modal -->
+    <!-- Add / Edit Service Modal (Lazy Loaded) -->
     <ItemModal
+      v-if="itemModalLoaded"
       :open="itemModalOpen"
       :item="editingItem"
       :groups="groups"
@@ -632,8 +748,9 @@ onBeforeUnmount(() => {
       @saved="handleItemSaved"
     />
 
-    <!-- Settings Drawer (Categories, Density, Backup/Restore) -->
+    <!-- Settings Drawer (Categories, Density, Backup/Restore, Lazy Loaded) -->
     <SettingsDrawer
+      v-if="settingsDrawerLoaded"
       :open="settingsDrawerOpen"
       :groups="groups"
       :group-count-map="groupCountMap"
@@ -643,8 +760,9 @@ onBeforeUnmount(() => {
       @notify="({ text, type }) => showToast(text, type)"
     />
 
-    <!-- Fullscreen Digital Clock Screensaver -->
+    <!-- Fullscreen Digital Clock Screensaver (Lazy Loaded) -->
     <ClockScreensaver
+      v-if="clockScreensaverLoaded"
       :open="clockScreensaverOpen"
       :site-title="settings.site_title"
       :raw-config="settings.clock_screensaver"

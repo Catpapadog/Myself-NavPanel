@@ -4,15 +4,32 @@ from fastapi import APIRouter, HTTPException
 
 from app.database import DEFAULT_SETTINGS, get_db
 from app.routers.system import invalidate_probe_cache
-from app.schemas import BackupPayload, SettingValue
+from app.schemas import BackupPayload, SettingValue, validate_http_url
 
 router = APIRouter(tags=["settings"])
+
+ALLOWED_SETTING_KEYS = frozenset(DEFAULT_SETTINGS.keys())
 
 
 def _normalize_setting_value(val: SettingValue) -> str:
     if isinstance(val, bool):
         return "true" if val else "false"
     return str(val)
+
+
+def _validate_setting_entry(key: str, value: str) -> str:
+    max_len = 16384 if key == "clock_screensaver" else 2048
+    if len(value) > max_len:
+        raise HTTPException(status_code=422, detail=f"配置项 {key} 内容过长")
+    if key == "search_engine":
+        trimmed = value.strip()
+        if not trimmed:
+            return DEFAULT_SETTINGS["search_engine"]
+        try:
+            return validate_http_url(trimmed, "搜索引擎地址")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return value
 
 
 @router.get("/api/settings")
@@ -28,15 +45,23 @@ async def get_settings():
 
 @router.put("/api/settings")
 async def update_settings(payload: dict[str, SettingValue]):
+    normalized_entries: list[tuple[str, str]] = []
+    for raw_key, value in payload.items():
+        key = str(raw_key)
+        if key not in ALLOWED_SETTING_KEYS:
+            raise HTTPException(status_code=422, detail=f"不支持的配置项: {key}")
+        normalized_value = _validate_setting_entry(key, _normalize_setting_value(value))
+        normalized_entries.append((key, normalized_value))
+
     async with get_db() as db:
         try:
-            for key, value in payload.items():
+            for key, normalized_value in normalized_entries:
                 await db.execute(
                     """
                     INSERT INTO settings (key, value) VALUES (?, ?)
                     ON CONFLICT(key) DO UPDATE SET value = excluded.value
                     """,
-                    (str(key), _normalize_setting_value(value)),
+                    (key, normalized_value),
                 )
             await db.commit()
         except Exception as exc:
@@ -150,12 +175,13 @@ async def import_backup(payload: BackupPayload):
                     )
 
             merged_settings = dict(DEFAULT_SETTINGS)
-            merged_settings.update(
-                {
-                    str(k): _normalize_setting_value(v)
-                    for k, v in payload.settings.items()
-                }
-            )
+            for raw_k, raw_v in payload.settings.items():
+                k = str(raw_k)
+                if k not in ALLOWED_SETTING_KEYS:
+                    continue
+                merged_settings[k] = _validate_setting_entry(
+                    k, _normalize_setting_value(raw_v)
+                )
             for key, value in merged_settings.items():
                 await db.execute(
                     "INSERT INTO settings (key, value) VALUES (?, ?)",
@@ -164,6 +190,11 @@ async def import_backup(payload: BackupPayload):
 
             await db.commit()
             invalidate_probe_cache()
+        except HTTPException as exc:
+            await db.rollback()
+            raise HTTPException(
+                status_code=400, detail=f"备份导入失败，已自动回滚: {exc.detail}"
+            ) from exc
         except Exception as exc:
             await db.rollback()
             raise HTTPException(

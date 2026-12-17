@@ -4,6 +4,7 @@ import ipaddress
 import re
 import threading
 import time
+import weakref
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
@@ -18,8 +19,19 @@ from app.schemas import FetchIconRequest
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 PROBE_CACHE_TTL = 60.0
+PROBE_CONCURRENCY = 10
 _probe_cache: dict[str, bool] = {}
 _probe_cache_time: float = 0.0
+_probe_version: int = 0
+_probe_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
+
+STATUS_CACHE_TTL = 2.0
+_status_cache_lock = threading.Lock()
+_status_cache_time: float = 0.0
+_status_cache_value: Optional[dict[str, Optional[float]]] = None
+_cpu_primed: bool = False
 
 DISK_CACHE_TTL = 60.0
 _disk_cache_lock = threading.Lock()
@@ -28,6 +40,7 @@ _disk_cache_value: tuple[Optional[float], Optional[float]] = (None, None)
 
 MAX_ICON_BYTES = 2 * 1024 * 1024  # 2MB
 ALLOWED_ICON_EXTS = {"png", "jpg", "jpeg", "webp", "svg", "ico"}
+SAFE_ICON_NAME_RE = re.compile(r"^[a-f0-9]{32}\.(png|jpg|webp|svg|ico)$")
 
 MAX_WALLPAPER_BYTES = 15 * 1024 * 1024  # 15MB
 ALLOWED_WALLPAPER_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "avif"}
@@ -57,9 +70,26 @@ ATTR_RE = re.compile(
 )
 
 
+def _get_probe_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _probe_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _probe_locks[loop] = lock
+    return lock
+
+
 def invalidate_probe_cache() -> None:
-    global _probe_cache_time
+    global _probe_cache_time, _probe_version
+    _probe_version += 1
     _probe_cache_time = 0.0
+
+
+def evict_probe_cache_item(item_id: int) -> None:
+    """Remove a single deleted/disabled item from cache without re-probing all other services."""
+    global _probe_version
+    _probe_version += 1
+    _probe_cache.pop(str(item_id), None)
 
 
 def _is_lan_or_local_host(hostname: Optional[str]) -> bool:
@@ -97,18 +127,25 @@ async def _tcp_probe(url: str) -> bool:
         return False
 
 
-async def _probe_single(client: httpx.AsyncClient, item_id: int, url: str) -> tuple[str, bool]:
+async def _probe_single(
+    client: httpx.AsyncClient,
+    semaphore: asyncio.Semaphore,
+    item_id: int,
+    url: str,
+) -> tuple[str, bool]:
     key = str(item_id)
-    try:
-        resp = await client.head(url)
-        if resp.status_code == 405:
-            resp = await client.get(url)
-        if resp.status_code < 500:
-            return key, True
-        return key, False
-    except Exception:
-        online = await _tcp_probe(url)
-        return key, online
+    async with semaphore:
+        try:
+            resp = await client.head(url)
+            status_code = resp.status_code
+            if status_code == 405:
+                # Stream GET and close immediately after receiving headers to avoid downloading large bodies
+                async with client.stream("GET", url) as get_resp:
+                    status_code = get_resp.status_code
+            return key, status_code < 500
+        except Exception:
+            online = await _tcp_probe(url)
+            return key, online
 
 
 @router.get("/probe")
@@ -117,33 +154,46 @@ async def probe_services(force: int = Query(default=0)):
 
     now = time.monotonic()
     if not force and _probe_cache_time > 0 and (now - _probe_cache_time) < PROBE_CACHE_TTL:
-        return _probe_cache
+        return dict(_probe_cache)
 
-    async with get_db() as db:
-        async with db.execute(
-            """
-            SELECT id, url FROM items
-            WHERE check_status = 1
-              AND COALESCE(card_type, 'service') = 'service'
-              AND TRIM(COALESCE(url, '')) != ''
-            """
-        ) as cur:
-            rows = await cur.fetchall()
+    async with _get_probe_lock():
+        now = time.monotonic()
+        if not force and _probe_cache_time > 0 and (now - _probe_cache_time) < PROBE_CACHE_TTL:
+            return dict(_probe_cache)
 
-    if not rows:
-        _probe_cache = {}
-        _probe_cache_time = time.monotonic()
-        return _probe_cache
+        snapshot_version = _probe_version
+        async with get_db() as db:
+            async with db.execute(
+                """
+                SELECT id, url FROM items
+                WHERE check_status = 1
+                  AND COALESCE(card_type, 'service') = 'service'
+                  AND TRIM(COALESCE(url, '')) != ''
+                """
+            ) as cur:
+                rows = await cur.fetchall()
 
-    async with httpx.AsyncClient(
-        verify=False, timeout=1.5, follow_redirects=True, trust_env=False
-    ) as client:
-        tasks = [_probe_single(client, row["id"], row["url"]) for row in rows]
-        results = await asyncio.gather(*tasks)
+        if not rows:
+            if _probe_version == snapshot_version:
+                _probe_cache = {}
+                _probe_cache_time = time.monotonic()
+            return {}
 
-    _probe_cache = dict(results)
-    _probe_cache_time = time.monotonic()
-    return _probe_cache
+        semaphore = asyncio.Semaphore(PROBE_CONCURRENCY)
+        async with httpx.AsyncClient(
+            verify=False, timeout=1.5, follow_redirects=True, trust_env=False
+        ) as client:
+            tasks = [
+                _probe_single(client, semaphore, row["id"], row["url"]) for row in rows
+            ]
+            results = await asyncio.gather(*tasks)
+
+        result_map = dict(results)
+        # Only commit to cache if no item mutation occurred while probing was in-flight
+        if _probe_version == snapshot_version:
+            _probe_cache = result_map
+            _probe_cache_time = time.monotonic()
+        return result_map
 
 
 def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
@@ -163,35 +213,53 @@ def _get_disk_usage_cached() -> tuple[Optional[float], Optional[float]]:
             return None, None
 
 
-def _read_system_status() -> dict[str, Optional[float]]:
-    cpu_percent: Optional[float] = None
-    memory_percent: Optional[float] = None
-    disk_percent: Optional[float] = None
-    disk_free_gb: Optional[float] = None
+def _read_system_status(force: bool = False) -> dict[str, Optional[float]]:
+    global _status_cache_time, _status_cache_value, _cpu_primed
+    with _status_cache_lock:
+        now = time.monotonic()
+        if (
+            not force
+            and _status_cache_value is not None
+            and _status_cache_time > 0
+            and (now - _status_cache_time) < STATUS_CACHE_TTL
+        ):
+            return dict(_status_cache_value)
 
-    try:
-        cpu_percent = round(float(psutil.cpu_percent(interval=0.1)), 1)
-    except Exception:
-        cpu_percent = None
+        cpu_percent: Optional[float] = None
+        memory_percent: Optional[float] = None
 
-    try:
-        memory_percent = round(float(psutil.virtual_memory().percent), 1)
-    except Exception:
-        memory_percent = None
+        try:
+            if not _cpu_primed:
+                # First call establishes baseline using a brief 50ms sample,
+                # subsequent calls use non-blocking delta sampling (<1ms).
+                cpu_percent = round(float(psutil.cpu_percent(interval=0.05)), 1)
+                _cpu_primed = True
+            else:
+                cpu_percent = round(float(psutil.cpu_percent(interval=None)), 1)
+        except Exception:
+            cpu_percent = None
 
-    disk_percent, disk_free_gb = _get_disk_usage_cached()
+        try:
+            memory_percent = round(float(psutil.virtual_memory().percent), 1)
+        except Exception:
+            memory_percent = None
 
-    return {
-        "cpu_percent": cpu_percent,
-        "memory_percent": memory_percent,
-        "disk_percent": disk_percent,
-        "disk_free_gb": disk_free_gb,
-    }
+        disk_percent, disk_free_gb = _get_disk_usage_cached()
+
+        result: dict[str, Optional[float]] = {
+            "cpu_percent": cpu_percent,
+            "memory_percent": memory_percent,
+            "disk_percent": disk_percent,
+            "disk_free_gb": disk_free_gb,
+        }
+        _status_cache_value = result
+        _status_cache_time = time.monotonic()
+        return dict(result)
 
 
 @router.get("/status")
-async def get_system_status():
-    return await asyncio.to_thread(_read_system_status)
+async def get_system_status(force: int = Query(default=0)):
+    return await asyncio.to_thread(_read_system_status, bool(force))
 
 
 def _extract_icon_links(html: str, base_url: str) -> list[str]:
@@ -305,7 +373,8 @@ async def fetch_icon(payload: FetchIconRequest):
                 digest = hashlib.md5(resp.content).hexdigest()
                 filename = f"{digest}.{ext}"
                 target_path = ICONS_DIR / filename
-                target_path.write_bytes(resp.content)
+                if not target_path.exists():
+                    target_path.write_bytes(resp.content)
                 return {"icon_url": f"/uploads/icons/{filename}"}
             except Exception:
                 continue
@@ -325,11 +394,22 @@ async def upload_icon(file: UploadFile = File(...)):
             detail="仅支持 png / jpg / jpeg / webp / svg / ico 格式图标",
         )
 
-    data = await file.read()
+    # Read in bounded chunks to avoid loading oversized uploads into memory
+    chunks: list[bytes] = []
+    total_size = 0
+    chunk_size = 256 * 1024  # 256KB chunks
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_ICON_BYTES:
+            raise HTTPException(status_code=400, detail="图标文件大小不能超过 2MB")
+        chunks.append(chunk)
+
+    data = b"".join(chunks)
     if not data:
         raise HTTPException(status_code=400, detail="上传文件为空")
-    if len(data) > MAX_ICON_BYTES:
-        raise HTTPException(status_code=400, detail="图标文件大小不能超过 2MB")
 
     detected_ext = _detect_magic_ext(data)
     if not detected_ext:
@@ -340,10 +420,10 @@ async def upload_icon(file: UploadFile = File(...)):
 
     ensure_directories()
     digest = hashlib.md5(data).hexdigest()
-    final_ext = "jpg" if ext == "jpeg" else detected_ext
-    saved_name = f"{digest}.{final_ext}"
+    saved_name = f"{digest}.{detected_ext}"
     target_path = ICONS_DIR / saved_name
-    target_path.write_bytes(data)
+    if not target_path.exists():
+        target_path.write_bytes(data)
 
     return {"icon_url": f"/uploads/icons/{saved_name}"}
 
@@ -446,3 +526,75 @@ async def delete_wallpaper(filename: str):
         target_path.unlink()
 
     return {"ok": True}
+
+
+def _scan_orphan_icon_files(referenced_names: set[str]) -> tuple[list, int]:
+    ensure_directories()
+    orphans = []
+    total_bytes = 0
+    for path in ICONS_DIR.iterdir():
+        if not path.is_file():
+            continue
+        if not SAFE_ICON_NAME_RE.match(path.name):
+            continue
+        if path.name not in referenced_names:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            orphans.append((path, size))
+            total_bytes += size
+    return orphans, total_bytes
+
+
+def _unlink_orphan_files(orphans: list) -> tuple[int, int]:
+    deleted_count = 0
+    freed_bytes = 0
+    icons_root = ICONS_DIR.resolve()
+    for path, size in orphans:
+        try:
+            resolved = path.resolve()
+            resolved.relative_to(icons_root)
+            resolved.unlink()
+            deleted_count += 1
+            freed_bytes += size
+        except (ValueError, OSError):
+            continue
+    return deleted_count, freed_bytes
+
+
+async def _find_orphan_icons() -> tuple[list, int]:
+    referenced_names: set[str] = set()
+    async with get_db() as db:
+        async with db.execute(
+            "SELECT icon_value FROM items WHERE icon_type = 'local'"
+        ) as cur:
+            for row in await cur.fetchall():
+                raw = (row["icon_value"] or "").strip()
+                if not raw:
+                    continue
+                path_part = urlparse(raw).path
+                if path_part.startswith("/uploads/icons/"):
+                    referenced_names.add(path_part[len("/uploads/icons/") :])
+
+    return await asyncio.to_thread(_scan_orphan_icon_files, referenced_names)
+
+
+@router.get("/storage/orphans")
+async def get_orphan_storage():
+    orphans, total_bytes = await _find_orphan_icons()
+    return {
+        "orphan_icon_count": len(orphans),
+        "orphan_icon_bytes": total_bytes,
+    }
+
+
+@router.post("/storage/cleanup-icons")
+async def cleanup_orphan_icons():
+    orphans, _ = await _find_orphan_icons()
+    deleted_count, freed_bytes = await asyncio.to_thread(_unlink_orphan_files, orphans)
+    return {
+        "ok": True,
+        "deleted_count": deleted_count,
+        "freed_bytes": freed_bytes,
+    }

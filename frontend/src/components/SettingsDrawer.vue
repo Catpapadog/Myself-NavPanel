@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
@@ -9,11 +9,14 @@ import {
   FolderPlus,
   Loader2,
   Pencil,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-vue-next'
 import { api } from '../api'
+import { useConfirmAction } from '../composables/useConfirmAction'
+import { useTopLayerDialog } from '../composables/useTopLayerDialog'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -26,7 +29,6 @@ const emit = defineEmits(['close', 'updated', 'notify'])
 
 const dialogRef = ref(null)
 const importInputRef = ref(null)
-let pressedOutside = false
 
 const SEARCH_PRESETS = [
   { label: 'Google', url: 'https://www.google.com/search?q=' },
@@ -49,8 +51,11 @@ const addingGroup = ref(false)
 const editingGroupId = ref(null)
 const editingGroupName = ref('')
 const savingGroupId = ref(null)
-const confirmingDeleteId = ref(null)
-let deleteConfirmTimer = null
+const {
+  confirmingKey: confirmingDeleteId,
+  trigger: triggerDeleteConfirm,
+  reset: resetDeleteConfirm,
+} = useConfirmAction(3000)
 
 // Backup & Restore state
 const exporting = ref(false)
@@ -59,80 +64,12 @@ const pendingImport = ref(null)
 const importError = ref('')
 const importSuccess = ref('')
 
-// Feature detection for top-layer exit animation fallback (Firefox / Safari)
-let supportsDisplayTransition
-function canTransitionDisplay() {
-  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition
-  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
-    return false
-  }
-  const probe = document.createElement('div')
-  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
-  document.body.appendChild(probe)
-  getComputedStyle(probe).display
-  probe.style.display = 'none'
-  supportsDisplayTransition = getComputedStyle(probe).display === 'block'
-  probe.remove()
-  return supportsDisplayTransition
-}
-
-function supportsTopLayerExit() {
-  return window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay()
-}
-
-async function closeTopLayer(element) {
-  if (!element || !element.open) return
-  if (!supportsTopLayerExit()) {
-    if (element.hasAttribute('data-closing')) return
-    element.setAttribute('data-closing', '')
-    const animations = element.getAnimations({ subtree: true })
-    if (animations.length > 0) {
-      await Promise.race([
-        Promise.allSettled(animations.map((a) => a.finished)),
-        new Promise((r) => setTimeout(r, 350)),
-      ])
-    }
-    if (!element.hasAttribute('data-closing')) return
-    element.removeAttribute('data-closing')
-  }
-  if (element.open) element.close()
-}
-
-function requestClose() {
-  closeTopLayer(dialogRef.value)
-}
-
-function handleNativeCancel(e) {
-  if (!supportsTopLayerExit()) {
-    e.preventDefault()
-    closeTopLayer(dialogRef.value)
-  }
-}
-
-function isOutsideDialog(e, dialog) {
-  if (!dialog || e.target !== dialog) return false
-  const r = dialog.getBoundingClientRect()
-  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
-}
-
-function handlePointerDown(e) {
-  if ('closedBy' in HTMLDialogElement.prototype) return
-  pressedOutside = isOutsideDialog(e, dialogRef.value)
-}
-
-function handlePointerUp(e) {
-  if ('closedBy' in HTMLDialogElement.prototype) return
-  if (pressedOutside && isOutsideDialog(e, dialogRef.value)) {
-    requestClose()
-  }
-  pressedOutside = false
-}
-
-function handleNativeClose() {
-  dialogRef.value?.removeAttribute('data-closing')
-  resetTransientStates()
-  if (props.open) emit('close')
-}
+// Orphan icon storage cleanup state
+const loadingOrphans = ref(false)
+const cleaningOrphans = ref(false)
+const orphanLoadError = ref(false)
+const orphanIconCount = ref(0)
+const orphanIconBytes = ref(0)
 
 function syncFromProps() {
   localSettings.site_title = props.settings.site_title || 'BentoNAS'
@@ -144,31 +81,31 @@ function syncFromProps() {
 function resetTransientStates() {
   editingGroupId.value = null
   editingGroupName.value = ''
-  confirmingDeleteId.value = null
+  resetDeleteConfirm()
   pendingImport.value = null
   importError.value = ''
   importSuccess.value = ''
-  if (deleteConfirmTimer) {
-    window.clearTimeout(deleteConfirmTimer)
-    deleteConfirmTimer = null
-  }
 }
 
-watch(
-  () => props.open,
-  (isOpen) => {
-    const dialog = dialogRef.value
-    if (!dialog) return
-    if (isOpen) {
-      dialog.removeAttribute('data-closing')
-      syncFromProps()
-      resetTransientStates()
-      if (!dialog.open) dialog.showModal()
-    } else if (dialog.open) {
-      closeTopLayer(dialog)
-    }
-  }
-)
+const {
+  requestClose,
+  handleNativeCancel,
+  handleNativeClose,
+  handlePointerDown,
+  handlePointerUp,
+} = useTopLayerDialog({
+  dialogRef,
+  isOpen: () => props.open,
+  onOpen: () => {
+    syncFromProps()
+    resetTransientStates()
+    fetchOrphanStorage()
+  },
+  onClose: () => {
+    resetTransientStates()
+    if (props.open) emit('close')
+  },
+})
 
 watch(
   () => props.settings,
@@ -232,7 +169,7 @@ async function handleAddGroup() {
 }
 
 function startEditGroup(group) {
-  confirmingDeleteId.value = null
+  resetDeleteConfirm()
   editingGroupId.value = group.id
   editingGroupName.value = group.name
 }
@@ -269,15 +206,11 @@ async function moveGroup(index, delta) {
   const sibling = props.groups[targetIdx]
   savingGroupId.value = current.id
   try {
-    // Re-index deterministically to guarantee distinct sort_order values
+    // Atomic single-transaction reorder with deterministic sort_order values
     const ordered = [...props.groups]
     ordered[index] = sibling
     ordered[targetIdx] = current
-    await Promise.all(
-      ordered.map((g, idx) =>
-        g.sort_order !== idx ? api.updateGroup(g.id, { sort_order: idx }) : Promise.resolve()
-      )
-    )
+    await api.reorderGroups(ordered.map((g, idx) => ({ id: g.id, sort_order: idx })))
     emit('updated', { reloadMetrics: false })
   } catch (err) {
     emit('notify', { text: err.message || '分类排序失败', type: 'error' })
@@ -286,31 +219,19 @@ async function moveGroup(index, delta) {
   }
 }
 
-async function handleDeleteGroup(group) {
-  if (confirmingDeleteId.value !== group.id) {
-    confirmingDeleteId.value = group.id
-    if (deleteConfirmTimer) window.clearTimeout(deleteConfirmTimer)
-    deleteConfirmTimer = window.setTimeout(() => {
-      confirmingDeleteId.value = null
-      deleteConfirmTimer = null
-    }, 3000)
-    return
-  }
-  confirmingDeleteId.value = null
-  if (deleteConfirmTimer) {
-    window.clearTimeout(deleteConfirmTimer)
-    deleteConfirmTimer = null
-  }
-  savingGroupId.value = group.id
-  try {
-    await api.deleteGroup(group.id)
-    emit('updated', { reloadMetrics: false })
-    emit('notify', { text: `已删除分类「${group.name}」`, type: 'success' })
-  } catch (err) {
-    emit('notify', { text: err.message || '删除分类失败', type: 'error' })
-  } finally {
-    savingGroupId.value = null
-  }
+function handleDeleteGroup(group) {
+  triggerDeleteConfirm(group.id, async () => {
+    savingGroupId.value = group.id
+    try {
+      await api.deleteGroup(group.id)
+      emit('updated', { reloadMetrics: false })
+      emit('notify', { text: `已删除分类「${group.name}」`, type: 'success' })
+    } catch (err) {
+      emit('notify', { text: err.message || '删除分类失败', type: 'error' })
+    } finally {
+      savingGroupId.value = null
+    }
+  })
 }
 
 // JSON Backup Export & Import
@@ -432,6 +353,7 @@ async function confirmImportBackup() {
     const summary = `已恢复备份「${targetFileName}」：${res.groups ?? 0} 个分类、${res.items ?? 0} 张卡片`
     importSuccess.value = summary
     emit('updated', { reloadMetrics: true })
+    fetchOrphanStorage()
     emit('notify', {
       text: summary,
       type: 'success',
@@ -444,9 +366,47 @@ async function confirmImportBackup() {
   }
 }
 
-onBeforeUnmount(() => {
-  if (deleteConfirmTimer) window.clearTimeout(deleteConfirmTimer)
-})
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
+
+async function fetchOrphanStorage() {
+  loadingOrphans.value = true
+  orphanLoadError.value = false
+  try {
+    const res = await api.getOrphanStorage()
+    orphanIconCount.value = Number(res?.orphan_icon_count) || 0
+    orphanIconBytes.value = Number(res?.orphan_icon_bytes) || 0
+  } catch {
+    orphanLoadError.value = true
+    orphanIconCount.value = 0
+    orphanIconBytes.value = 0
+  } finally {
+    loadingOrphans.value = false
+  }
+}
+
+async function handleCleanupOrphanIcons() {
+  if (cleaningOrphans.value || orphanIconCount.value === 0) return
+  cleaningOrphans.value = true
+  try {
+    const res = await api.cleanupOrphanIcons()
+    const deleted = Number(res?.deleted_count) || 0
+    const freed = Number(res?.freed_bytes) || 0
+    await fetchOrphanStorage()
+    emit('notify', {
+      text: deleted > 0 ? `已清理 ${deleted} 个冗余图标，释放 ${formatBytes(freed)}` : '暂无可清理的冗余图标',
+      type: 'success',
+    })
+  } catch (err) {
+    emit('notify', { text: err.message || '清理冗余图标失败', type: 'error' })
+  } finally {
+    cleaningOrphans.value = false
+  }
+}
 </script>
 
 <template>
@@ -833,6 +793,38 @@ onBeforeUnmount(() => {
                   <span>确认覆盖导入</span>
                 </button>
               </div>
+            </div>
+
+            <!-- Local Orphan Icon Storage Cleanup -->
+            <div class="pt-2.5 border-t border-black/[0.05] dark:border-white/[0.06] flex items-center justify-between gap-2.5">
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-slate-700 dark:text-slate-200">
+                  本地图标存储清理
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  <template v-if="loadingOrphans">正在扫描未引用的图标文件...</template>
+                  <template v-else-if="orphanLoadError">扫描失败，请稍后重新打开设置</template>
+                  <template v-else-if="orphanIconCount > 0">
+                    发现 {{ orphanIconCount }} 个未引用图标（共 {{ formatBytes(orphanIconBytes) }}）
+                  </template>
+                  <template v-else>存储目录很干净，暂无未引用图标</template>
+                </p>
+              </div>
+              <button
+                type="button"
+                :disabled="loadingOrphans || cleaningOrphans || orphanIconCount === 0"
+                class="h-8 px-2.5 rounded-xl text-[11.5px] font-medium border transition-colors shrink-0 inline-flex items-center gap-1.5 bento-focus"
+                :class="
+                  orphanIconCount > 0
+                    ? 'bg-white dark:bg-white/[0.08] border-black/[0.08] dark:border-white/[0.12] text-slate-700 dark:text-slate-100 hover:border-blue-500/40 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer'
+                    : 'bg-transparent border-black/[0.05] dark:border-white/[0.06] text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed'
+                "
+                @click="handleCleanupOrphanIcons"
+              >
+                <Loader2 v-if="cleaningOrphans" class="w-3.5 h-3.5 animate-spin" />
+                <Sparkles v-else class="w-3.5 h-3.5" />
+                <span>清理</span>
+              </button>
             </div>
           </div>
         </section>

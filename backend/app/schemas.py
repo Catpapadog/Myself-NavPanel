@@ -1,5 +1,6 @@
 import json
 from typing import Annotated, Literal, Optional
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -16,6 +17,23 @@ CardType = Literal["service", "widget_stats"]
 SettingValue = str | int | float | bool
 
 
+def validate_http_url(raw_url: str, field_label: str = "访问地址") -> str:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url):
+        raise ValueError(f"{field_label}包含非法控制字符")
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+        raise ValueError(f"{field_label}仅支持有效的 http:// 或 https:// 链接")
+    return raw_url
+
+
+def validate_local_icon_value(raw_value: str) -> str:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_value):
+        raise ValueError("本地图标地址包含非法控制字符")
+    if raw_value.startswith("/") and not raw_value.startswith(("//", "/\\")):
+        return raw_value
+    return validate_http_url(raw_value, "本地图标地址")
+
+
 class GroupCreate(BaseModel):
     name: NonEmptyGroupName
     sort_order: Optional[int] = None
@@ -29,6 +47,11 @@ class GroupUpdate(BaseModel):
 class GroupOut(BaseModel):
     id: int
     name: str
+    sort_order: int
+
+
+class GroupReorderEntry(BaseModel):
+    id: int
     sort_order: int
 
 
@@ -52,8 +75,13 @@ class ItemCreate(BaseModel):
         if self.card_type == "service":
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
+            validate_http_url(self.url)
         else:
+            if self.url:
+                validate_http_url(self.url)
             self.check_status = 0
+        if self.icon_type == "local":
+            validate_local_icon_value(self.icon_value)
         return self
 
 
@@ -74,11 +102,15 @@ class ItemUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_card_type_rules(self) -> "ItemUpdate":
+        if self.url is not None and self.url:
+            validate_http_url(self.url)
         if self.card_type == "service":
             if self.url is not None and not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
         elif self.card_type is not None:
             self.check_status = 0
+        if self.icon_type == "local" and self.icon_value is not None:
+            validate_local_icon_value(self.icon_value)
         return self
 
 
@@ -102,6 +134,7 @@ class ItemOut(BaseModel):
 class ItemReorderEntry(BaseModel):
     id: int
     sort_order: int
+    group_id: Optional[int] = None
 
 
 class FetchIconRequest(BaseModel):
@@ -153,8 +186,13 @@ class BackupItem(BaseModel):
         if self.card_type == "service":
             if not self.url:
                 raise ValueError("服务卡片的访问地址不能为空")
+            validate_http_url(self.url)
         else:
+            if self.url:
+                validate_http_url(self.url)
             self.check_status = 0
+        if self.icon_type == "local":
+            validate_local_icon_value(self.icon_value)
         return self
 
 

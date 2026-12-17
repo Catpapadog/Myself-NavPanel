@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUpRight, GripVertical, Pencil, Trash2 } from 'lucide-vue-next'
-import { getLucideIcon } from '../utils/icons'
+import { computed } from 'vue'
+import { ArrowUpRight, Pencil } from 'lucide-vue-next'
+import CardEditToolbar from './CardEditToolbar.vue'
+import ServiceIcon from './ServiceIcon.vue'
 
 const SIZE_ORDER = ['1x1', '2x1', '1x2', '2x2']
 const SIZE_LABELS = {
@@ -21,8 +22,20 @@ const props = defineProps({
 
 const emit = defineEmits(['edit', 'delete', 'toggle-size'])
 
-const confirmingDelete = ref(false)
-let confirmTimer = null
+const safeHref = computed(() => {
+  if (props.preview) return undefined
+  const raw = (props.item.url || '').trim()
+  if (!raw) return undefined
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+})
 
 const cardSize = computed(() =>
   SIZE_ORDER.includes(props.item.size) ? props.item.size : '1x1'
@@ -69,11 +82,6 @@ const cardLayoutClass = computed(() => {
     : 'flex-col justify-center gap-1.5 p-3 sm:p-3.5'
 })
 
-// Unified top-right position across all 4 sizes to eliminate jump when cycling sizes
-const toolbarPositionClass = 'top-2 right-2.5 gap-0.5 px-1.5 py-0.5'
-
-const LucideIcon = computed(() => getLucideIcon(props.item.icon_value))
-
 function parseHexRgb(color) {
   const raw = (color || '').trim()
   const m6 = /^#([0-9a-fA-F]{6})$/.exec(raw)
@@ -118,39 +126,10 @@ const hostnameHint = computed(() => {
   }
 })
 
-function resetConfirm() {
-  confirmingDelete.value = false
-  if (confirmTimer) {
-    window.clearTimeout(confirmTimer)
-    confirmTimer = null
-  }
-}
-
-function handleDeleteClick(e) {
-  e.preventDefault()
-  e.stopPropagation()
-  if (!confirmingDelete.value) {
-    confirmingDelete.value = true
-    confirmTimer = window.setTimeout(() => {
-      confirmingDelete.value = false
-      confirmTimer = null
-    }, 3000)
-    return
-  }
-  resetConfirm()
-  emit('delete', props.item)
-}
-
 function handleEditClick(e) {
-  e.preventDefault()
-  e.stopPropagation()
+  e?.preventDefault()
+  e?.stopPropagation()
   emit('edit', props.item)
-}
-
-function handleToggleSize(e) {
-  e.preventDefault()
-  e.stopPropagation()
-  emit('toggle-size', props.item)
 }
 
 function handleCardClick(e) {
@@ -158,17 +137,6 @@ function handleCardClick(e) {
     e.preventDefault()
   }
 }
-
-watch(
-  () => props.editMode,
-  (val) => {
-    if (!val) resetConfirm()
-  }
-)
-
-onBeforeUnmount(() => {
-  if (confirmTimer) window.clearTimeout(confirmTimer)
-})
 </script>
 
 <template>
@@ -178,9 +146,9 @@ onBeforeUnmount(() => {
     :data-id="item.id"
   >
     <a
-      :href="preview ? undefined : item.url"
-      :target="preview ? undefined : item.open_in_new_tab ? '_blank' : '_self'"
-      :rel="!preview && item.open_in_new_tab ? 'noopener noreferrer' : undefined"
+      :href="safeHref"
+      :target="preview || !safeHref ? undefined : item.open_in_new_tab ? '_blank' : '_self'"
+      :rel="!preview && safeHref && item.open_in_new_tab ? 'noopener noreferrer' : undefined"
       :tabindex="preview ? -1 : undefined"
       class="group relative flex h-full w-full rounded-2xl bento-surface select-none overflow-hidden bento-focus"
       :class="[
@@ -217,24 +185,14 @@ onBeforeUnmount(() => {
             :class="{ 'pr-36': editMode }"
           >
             <div class="flex items-center gap-3 min-w-0 flex-1">
-              <div
-                v-if="item.icon_type === 'local' && item.icon_value"
-                class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
-              >
-                <img
-                  :src="item.icon_value"
-                  :alt="item.title || '服务图标'"
-                  class="w-full h-full p-1.5 object-contain"
-                  loading="lazy"
-                />
-              </div>
-              <div
-                v-else
-                class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border"
-                :style="iconDockStyle"
-              >
-                <component :is="LucideIcon" class="w-5 h-5" :stroke-width="2" />
-              </div>
+              <ServiceIcon
+                :icon-type="item.icon_type"
+                :icon-value="item.icon_value"
+                :title="item.title"
+                :icon-dock-style="iconDockStyle"
+                box-class="w-11 h-11 rounded-2xl"
+                glyph-class="w-5 h-5"
+              />
 
               <h3
                 class="text-[17px] sm:text-[18.5px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-slate-50 truncate leading-tight"
@@ -309,30 +267,14 @@ onBeforeUnmount(() => {
         <!-- Top Row: Icon Box + Aligned Title on Right + Online Status Dot -->
         <div class="relative z-[1] flex items-center justify-between gap-2 min-w-0 shrink-0">
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <div
-              v-if="item.icon_type === 'local' && item.icon_value"
-              class="rounded-xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
-              :class="editMode ? 'w-8 h-8' : 'w-10 h-10'"
-            >
-              <img
-                :src="item.icon_value"
-                :alt="item.title || '服务图标'"
-                class="w-full h-full p-1.5 object-contain"
-                loading="lazy"
-              />
-            </div>
-            <div
-              v-else
-              class="rounded-xl flex items-center justify-center shrink-0 border"
-              :class="editMode ? 'w-8 h-8' : 'w-10 h-10'"
-              :style="iconDockStyle"
-            >
-              <component
-                :is="LucideIcon"
-                :class="editMode ? 'w-4 h-4' : 'w-5 h-5'"
-                :stroke-width="2"
-              />
-            </div>
+            <ServiceIcon
+              :icon-type="item.icon_type"
+              :icon-value="item.icon_value"
+              :title="item.title"
+              :icon-dock-style="iconDockStyle"
+              :box-class="editMode ? 'w-8 h-8 rounded-xl' : 'w-10 h-10 rounded-xl'"
+              :glyph-class="editMode ? 'w-4 h-4' : 'w-5 h-5'"
+            />
 
             <h3
               class="font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 line-clamp-2 leading-tight"
@@ -398,24 +340,14 @@ onBeforeUnmount(() => {
           :class="{ 'pr-36': editMode }"
         >
           <div class="flex items-center gap-3 min-w-0 flex-1">
-            <div
-              v-if="item.icon_type === 'local' && item.icon_value"
-              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
-            >
-              <img
-                :src="item.icon_value"
-                :alt="item.title || '服务图标'"
-                class="w-full h-full p-1.5 object-contain"
-                loading="lazy"
-              />
-            </div>
-            <div
-              v-else
-              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
-              :style="iconDockStyle"
-            >
-              <component :is="LucideIcon" class="w-[18px] h-[18px]" :stroke-width="2" />
-            </div>
+            <ServiceIcon
+              :icon-type="item.icon_type"
+              :icon-value="item.icon_value"
+              :title="item.title"
+              :icon-dock-style="iconDockStyle"
+              box-class="w-9 h-9 rounded-xl"
+              glyph-class="w-[18px] h-[18px]"
+            />
 
             <h3
               class="text-[15.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-50 truncate leading-tight"
@@ -473,30 +405,14 @@ onBeforeUnmount(() => {
         <!-- Top Row: Normalized Icon Dock + Aligned Title on Right + Status Dot -->
         <div class="relative z-[1] flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
           <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <div
-              v-if="item.icon_type === 'local' && item.icon_value"
-              class="rounded-xl flex items-center justify-center shrink-0 bg-slate-100/90 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] shadow-sm overflow-hidden"
-              :class="editMode ? 'w-8 h-8' : 'w-8 h-8 sm:w-9 sm:h-9'"
-            >
-              <img
-                :src="item.icon_value"
-                :alt="item.title || '服务图标'"
-                class="w-full h-full p-1.5 object-contain"
-                loading="lazy"
-              />
-            </div>
-            <div
-              v-else
-              class="rounded-xl flex items-center justify-center shrink-0 border"
-              :class="editMode ? 'w-8 h-8' : 'w-8 h-8 sm:w-9 sm:h-9'"
-              :style="iconDockStyle"
-            >
-              <component
-                :is="LucideIcon"
-                :class="editMode ? 'w-4 h-4' : 'w-4 h-4 sm:w-[18px] sm:h-[18px]'"
-                :stroke-width="2"
-              />
-            </div>
+            <ServiceIcon
+              :icon-type="item.icon_type"
+              :icon-value="item.icon_value"
+              :title="item.title"
+              :icon-dock-style="iconDockStyle"
+              :box-class="editMode ? 'w-8 h-8 rounded-xl' : 'w-8 h-8 sm:w-9 sm:h-9 rounded-xl'"
+              :glyph-class="editMode ? 'w-4 h-4' : 'w-4 h-4 sm:w-[18px] sm:h-[18px]'"
+            />
 
             <h3
               class="font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-50 truncate leading-tight"
@@ -571,56 +487,16 @@ onBeforeUnmount(() => {
     </button>
 
     <!-- Edit Mode Toolbar (Non-overlapping across all 4 Bento sizes) -->
-    <div
+    <CardEditToolbar
       v-if="editMode && !preview"
-      class="absolute z-10 flex items-center rounded-xl bg-slate-100/95 dark:bg-[#1E1E25]/95 border border-black/[0.07] dark:border-white/[0.10] shadow-sm backdrop-blur-md"
-      :class="toolbarPositionClass"
-    >
-      <button
-        type="button"
-        class="drag-handle p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing transition-colors"
-        title="拖拽排序"
-        aria-label="拖拽排序"
-      >
-        <GripVertical class="w-3.5 h-3.5" />
-      </button>
-
-      <div class="flex items-center gap-0.5">
-        <button
-          type="button"
-          class="px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 hover:bg-black/[0.06] dark:hover:bg-white/10 transition-colors cursor-pointer"
-          :title="`切换为 ${nextSizeLabel}`"
-          @click="handleToggleSize"
-        >
-          {{ sizeLabel }}
-        </button>
-
-        <button
-          type="button"
-          class="p-1 rounded-lg text-slate-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer"
-          title="编辑服务"
-          aria-label="编辑服务"
-          @click="handleEditClick"
-        >
-          <Pencil class="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          class="rounded-lg transition-all flex items-center justify-center cursor-pointer"
-          :class="
-            confirmingDelete
-              ? 'px-2 py-0.5 bg-red-500 text-white text-[11px] font-medium hover:bg-red-600 shadow-sm'
-              : 'p-1 text-slate-500 dark:text-slate-300 hover:text-red-500 hover:bg-red-500/10'
-          "
-          :title="confirmingDelete ? '再次点击确认删除' : '删除服务'"
-          aria-label="删除服务"
-          @click="handleDeleteClick"
-        >
-          <span v-if="confirmingDelete">确认?</span>
-          <Trash2 v-else class="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
+      :size-label="sizeLabel"
+      :next-size-label="nextSizeLabel"
+      :active="editMode"
+      edit-title="编辑服务"
+      delete-title="删除服务"
+      @toggle-size="emit('toggle-size', item)"
+      @edit="emit('edit', item)"
+      @delete="emit('delete', item)"
+    />
   </div>
 </template>

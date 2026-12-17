@@ -36,10 +36,10 @@ SEED_ITEMS = [
 @asynccontextmanager
 async def get_db() -> AsyncIterator[aiosqlite.Connection]:
     ensure_directories()
-    conn = await aiosqlite.connect(DB_PATH)
+    conn = await aiosqlite.connect(DB_PATH, timeout=10.0)
     conn.row_factory = aiosqlite.Row
     try:
-        await conn.execute("PRAGMA journal_mode=WAL;")
+        await conn.execute("PRAGMA busy_timeout=5000;")
         await conn.execute("PRAGMA foreign_keys=ON;")
         yield conn
     finally:
@@ -49,6 +49,7 @@ async def get_db() -> AsyncIterator[aiosqlite.Connection]:
 async def init_db() -> None:
     ensure_directories()
     async with get_db() as db:
+        await db.execute("PRAGMA journal_mode=WAL;")
         await db.execute(
             """
             CREATE TABLE IF NOT EXISTS groups (

@@ -3,8 +3,15 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from app.database import get_db
-from app.routers.system import invalidate_probe_cache
-from app.schemas import ItemCreate, ItemOut, ItemReorderEntry, ItemUpdate
+from app.routers.system import evict_probe_cache_item, invalidate_probe_cache
+from app.schemas import (
+    ItemCreate,
+    ItemOut,
+    ItemReorderEntry,
+    ItemUpdate,
+    validate_http_url,
+    validate_local_icon_value,
+)
 
 router = APIRouter(prefix="/api/items", tags=["items"])
 
@@ -93,7 +100,8 @@ async def create_item(payload: ItemCreate):
         )
         item_id = cur.lastrowid
         await db.commit()
-        invalidate_probe_cache()
+        if payload.card_type == "service" and payload.check_status == 1:
+            invalidate_probe_cache()
 
         async with db.execute(
             f"SELECT {ITEM_SELECT_COLUMNS} FROM items WHERE id = ?",
@@ -107,12 +115,42 @@ async def reorder_items(entries: list[ItemReorderEntry]):
     if not entries:
         return {"ok": True, "updated": 0}
 
+    target_group_ids = {
+        entry.group_id
+        for entry in entries
+        if "group_id" in entry.model_fields_set and entry.group_id is not None
+    }
+
     async with get_db() as db:
+        if target_group_ids:
+            placeholders = ",".join("?" for _ in target_group_ids)
+            async with db.execute(
+                f"SELECT id FROM groups WHERE id IN ({placeholders})",
+                tuple(target_group_ids),
+            ) as cur:
+                existing_ids = {row["id"] for row in await cur.fetchall()}
+            if existing_ids != target_group_ids:
+                raise HTTPException(status_code=400, detail="目标分类不存在")
+
+        with_group: list[tuple[int, Optional[int], int]] = []
+        order_only: list[tuple[int, int]] = []
+        for entry in entries:
+            if "group_id" in entry.model_fields_set:
+                with_group.append((entry.sort_order, entry.group_id, entry.id))
+            else:
+                order_only.append((entry.sort_order, entry.id))
+
         try:
-            await db.executemany(
-                "UPDATE items SET sort_order = ? WHERE id = ?",
-                [(entry.sort_order, entry.id) for entry in entries],
-            )
+            if with_group:
+                await db.executemany(
+                    "UPDATE items SET sort_order = ?, group_id = ? WHERE id = ?",
+                    with_group,
+                )
+            if order_only:
+                await db.executemany(
+                    "UPDATE items SET sort_order = ? WHERE id = ?",
+                    order_only,
+                )
             await db.commit()
         except Exception as exc:
             await db.rollback()
@@ -160,8 +198,18 @@ async def update_item(item_id: int, payload: ItemUpdate):
         if merged["card_type"] == "service":
             if not (merged.get("url") or "").strip():
                 raise HTTPException(status_code=422, detail="服务卡片的访问地址不能为空")
+            try:
+                validate_http_url(merged["url"].strip())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         else:
             merged["check_status"] = 0
+
+        if merged.get("icon_type") == "local":
+            try:
+                validate_local_icon_value((merged.get("icon_value") or "").strip())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         await db.execute(
             """
@@ -189,8 +237,14 @@ async def update_item(item_id: int, payload: ItemUpdate):
             ),
         )
         await db.commit()
-        if "url" in updates or "check_status" in updates or "card_type" in updates:
-            invalidate_probe_cache()
+        url_changed = "url" in updates and merged["url"] != existing["url"]
+        check_changed = "check_status" in updates and merged["check_status"] != existing["check_status"]
+        type_changed = "card_type" in updates and merged["card_type"] != existing["card_type"]
+        if url_changed or check_changed or type_changed:
+            if merged["card_type"] == "service" and merged["check_status"] == 1:
+                invalidate_probe_cache()
+            else:
+                evict_probe_cache_item(item_id)
 
         async with db.execute(
             f"SELECT {ITEM_SELECT_COLUMNS} FROM items WHERE id = ?",
@@ -206,5 +260,5 @@ async def delete_item(item_id: int):
         await db.commit()
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="服务卡片不存在")
-        invalidate_probe_cache()
+        evict_probe_cache_item(item_id)
         return {"ok": True, "id": item_id}

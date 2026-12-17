@@ -38,6 +38,7 @@ export const api = {
   getGroups: () => request('/api/groups'),
   createGroup: (payload) => request('/api/groups', { method: 'POST', body: payload }),
   updateGroup: (id, payload) => request(`/api/groups/${id}`, { method: 'PUT', body: payload }),
+  reorderGroups: (entries) => request('/api/groups/reorder', { method: 'PUT', body: entries }),
   deleteGroup: (id) => request(`/api/groups/${id}`, { method: 'DELETE' }),
 
   // Items
@@ -55,7 +56,7 @@ export const api = {
   importBackup: (payload) => request('/api/backup/import', { method: 'POST', body: payload }),
 
   // System
-  getSystemStatus: () => request('/api/system/status'),
+  getSystemStatus: (force = false) => request(`/api/system/status${force ? '?force=1' : ''}`),
   probeServices: (force = false) => request(`/api/system/probe${force ? '?force=1' : ''}`),
   fetchIcon: (url) => request('/api/system/fetch-icon', { method: 'POST', body: { url } }),
   uploadIcon: (file) => {
@@ -71,4 +72,6 @@ export const api = {
   },
   deleteWallpaper: (filename) =>
     request(`/api/system/wallpapers/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
+  getOrphanStorage: () => request('/api/system/storage/orphans'),
+  cleanupOrphanIcons: () => request('/api/system/storage/cleanup-icons', { method: 'POST' }),
 }

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.database import get_db
-from app.schemas import GroupCreate, GroupOut, GroupUpdate
+from app.schemas import GroupCreate, GroupOut, GroupReorderEntry, GroupUpdate
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
 
@@ -38,6 +38,25 @@ async def create_group(payload: GroupCreate):
             (group_id,),
         ) as row_cur:
             return dict(await row_cur.fetchone())
+
+
+@router.put("/reorder")
+async def reorder_groups(entries: list[GroupReorderEntry]):
+    if not entries:
+        return {"ok": True, "updated": 0}
+
+    async with get_db() as db:
+        try:
+            await db.executemany(
+                "UPDATE groups SET sort_order = ? WHERE id = ?",
+                [(entry.sort_order, entry.id) for entry in entries],
+            )
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            raise HTTPException(status_code=500, detail=f"分类排序更新失败: {exc}") from exc
+
+    return {"ok": True, "updated": len(entries)}
 
 
 @router.put("/{group_id}", response_model=GroupOut)

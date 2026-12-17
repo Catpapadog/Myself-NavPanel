@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Activity, GripVertical, HardDrive, Pencil, RefreshCw, Trash2 } from 'lucide-vue-next'
-import { api } from '../api'
+import { computed } from 'vue'
+import { Activity, HardDrive, Pencil, RefreshCw } from 'lucide-vue-next'
+import CardEditToolbar from './CardEditToolbar.vue'
+import { useSystemStatus } from '../composables/useSystemStatus'
 import { parseStatsWidgetConfig } from '../utils/widgetConfig'
 
 const PREVIEW_STATUS = Object.freeze({
@@ -15,20 +16,21 @@ const props = defineProps({
   item: { type: Object, required: true },
   editMode: { type: Boolean, default: false },
   preview: { type: Boolean, default: false },
+  paused: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['edit', 'delete'])
 
-const status = ref(props.preview ? { ...PREVIEW_STATUS } : null)
-const refreshing = ref(false)
-const confirmingDelete = ref(false)
-
-let pollTimer = null
-let confirmTimer = null
-let inFlight = false
-
 const parsedConfig = computed(() => parseStatsWidgetConfig(props.item?.widget_config))
 const refreshInterval = computed(() => parsedConfig.value.refresh_interval)
+const isPaused = computed(() => props.paused)
+const isPreview = computed(() => props.preview)
+
+const { status, refreshing, manualRefresh } = useSystemStatus({
+  intervalSec: refreshInterval,
+  paused: isPaused,
+  preview: isPreview,
+})
 
 const displayStatus = computed(() => (props.preview ? PREVIEW_STATUS : status.value))
 
@@ -105,63 +107,11 @@ const cardAuraStyle = {
     'radial-gradient(120% 95% at 0% 0%, rgba(59, 130, 246, 0.12) 0%, rgba(59, 130, 246, 0.03) 45%, transparent 72%)',
 }
 
-async function fetchStatus() {
-  if (props.preview || inFlight) return
-  inFlight = true
-  refreshing.value = true
-  try {
-    const res = await api.getSystemStatus()
-    status.value = res || null
-  } catch {
-    // Keep last known status or null fallback ('--')
-  } finally {
-    inFlight = false
-    refreshing.value = false
-  }
-}
-
-function stopPolling() {
-  if (pollTimer !== null) {
-    window.clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-function startPolling() {
-  stopPolling()
-  if (props.preview) return
-  if (refreshInterval.value <= 0) return
-  if (document.visibilityState === 'hidden') return
-
-  pollTimer = window.setInterval(() => {
-    fetchStatus()
-  }, refreshInterval.value * 1000)
-}
-
-function handleVisibilityChange() {
-  if (props.preview) return
-  if (document.visibilityState === 'hidden') {
-    stopPolling()
-  } else {
-    fetchStatus()
-    startPolling()
-  }
-}
-
 async function handleManualRefresh(e) {
   e.preventDefault()
   e.stopPropagation()
   if (props.preview) return
-  await fetchStatus()
-  startPolling()
-}
-
-function resetConfirm() {
-  confirmingDelete.value = false
-  if (confirmTimer) {
-    window.clearTimeout(confirmTimer)
-    confirmTimer = null
-  }
+  await manualRefresh()
 }
 
 function handleEditClick(e) {
@@ -169,47 +119,6 @@ function handleEditClick(e) {
   e.stopPropagation()
   emit('edit', props.item)
 }
-
-function handleDeleteClick(e) {
-  e.preventDefault()
-  e.stopPropagation()
-  if (!confirmingDelete.value) {
-    confirmingDelete.value = true
-    confirmTimer = window.setTimeout(() => {
-      confirmingDelete.value = false
-      confirmTimer = null
-    }, 3000)
-    return
-  }
-  resetConfirm()
-  emit('delete', props.item)
-}
-
-watch(refreshInterval, () => {
-  if (!props.preview) {
-    startPolling()
-  }
-})
-
-watch(
-  () => props.editMode,
-  (val) => {
-    if (!val) resetConfirm()
-  }
-)
-
-onMounted(() => {
-  if (props.preview) return
-  fetchStatus()
-  startPolling()
-  document.addEventListener('visibilitychange', handleVisibilityChange)
-})
-
-onBeforeUnmount(() => {
-  stopPolling()
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
-  if (confirmTimer) window.clearTimeout(confirmTimer)
-})
 </script>
 
 <template>
@@ -318,54 +227,16 @@ onBeforeUnmount(() => {
       </div>
     </article>
 
-    <!-- Edit Mode Toolbar (Identical position, drag handle & controls as ServiceCard.vue) -->
-    <div
+    <!-- Edit Mode Toolbar (Shared with ServiceCard.vue) -->
+    <CardEditToolbar
       v-if="editMode && !preview"
-      class="absolute z-10 top-2 right-2.5 gap-0.5 px-1.5 py-0.5 flex items-center rounded-xl bg-slate-100/95 dark:bg-[#1E1E25]/95 border border-black/[0.07] dark:border-white/[0.10] shadow-sm backdrop-blur-md"
-    >
-      <button
-        type="button"
-        class="drag-handle p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing transition-colors"
-        title="拖拽排序"
-        aria-label="拖拽排序"
-      >
-        <GripVertical class="w-3.5 h-3.5" />
-      </button>
-
-      <div class="flex items-center gap-0.5">
-        <span
-          class="px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 select-none cursor-not-allowed"
-          title="系统状态组件固定为 1×2"
-        >
-          1×2
-        </span>
-
-        <button
-          type="button"
-          class="p-1 rounded-lg text-slate-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer"
-          title="编辑组件"
-          aria-label="编辑组件"
-          @click="handleEditClick"
-        >
-          <Pencil class="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          class="rounded-lg transition-all flex items-center justify-center cursor-pointer"
-          :class="
-            confirmingDelete
-              ? 'px-2 py-0.5 bg-red-500 text-white text-[11px] font-medium hover:bg-red-600 shadow-sm'
-              : 'p-1 text-slate-500 dark:text-slate-300 hover:text-red-500 hover:bg-red-500/10'
-          "
-          :title="confirmingDelete ? '再次点击确认删除' : '删除组件'"
-          aria-label="删除组件"
-          @click="handleDeleteClick"
-        >
-          <span v-if="confirmingDelete">确认?</span>
-          <Trash2 v-else class="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
+      size-label="1×2"
+      locked-size-title="系统状态组件固定为 1×2"
+      :active="editMode"
+      edit-title="编辑组件"
+      delete-title="删除组件"
+      @edit="emit('edit', item)"
+      @delete="emit('delete', item)"
+    />
   </div>
 </template>

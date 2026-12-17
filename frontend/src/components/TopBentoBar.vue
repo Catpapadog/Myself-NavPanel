@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
   Maximize2,
@@ -17,6 +17,7 @@ const props = defineProps({
   hasLocalMatch: { type: Boolean, default: false },
   theme: { type: String, default: 'dark' },
   editMode: { type: Boolean, default: false },
+  paused: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -91,16 +92,51 @@ function clearSearch() {
   searchInputRef.value?.focus()
 }
 
-onMounted(() => {
+function stopClock() {
+  if (clockTimer !== null) {
+    window.clearInterval(clockTimer)
+    clockTimer = null
+  }
+}
+
+function startClock() {
+  stopClock()
+  if (props.paused || document.visibilityState === 'hidden') return
+  now.value = new Date()
   clockTimer = window.setInterval(() => {
     now.value = new Date()
   }, 1000)
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    stopClock()
+  } else {
+    startClock()
+  }
+}
+
+watch(
+  () => props.paused,
+  (isPaused) => {
+    if (isPaused) {
+      stopClock()
+    } else {
+      startClock()
+    }
+  }
+)
+
+onMounted(() => {
+  startClock()
   window.addEventListener('keydown', handleKeydown)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onBeforeUnmount(() => {
-  if (clockTimer) window.clearInterval(clockTimer)
+  stopClock()
   window.removeEventListener('keydown', handleKeydown)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 

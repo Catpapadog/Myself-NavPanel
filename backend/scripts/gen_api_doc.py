@@ -1,5 +1,11 @@
-# backend/scripts/gen_api_doc.py 示例核心逻辑
-import json
+from pathlib import Path
+import sys
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_ROOT.parent
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
 from app.main import app
 
 spec = app.openapi()
@@ -13,5 +19,6 @@ for path, methods in spec["paths"].items():
             lines.append("- **请求体**：见 Schema 定义")
         lines.append("")
 
-with open("../docs/API_AUTO.md", "w", encoding="utf-8") as f:
-    f.write("\n".join(lines))
+output_path = REPO_ROOT / "docs" / "API_AUTO.md"
+output_path.parent.mkdir(parents=True, exist_ok=True)
+output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

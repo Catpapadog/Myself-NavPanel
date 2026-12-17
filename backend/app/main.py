@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,6 +18,36 @@ async def lifespan(_app: FastAPI):
 ensure_directories()
 
 app = FastAPI(title="BentoNAS API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def add_static_security_and_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+
+    if path.startswith("/uploads/"):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        content_type = response.headers.get("content-type", "").lower()
+        if path.lower().endswith(".svg") or "image/svg" in content_type:
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            )
+        if response.status_code in (200, 304):
+            response.headers.setdefault(
+                "Cache-Control", "public, max-age=31536000, immutable"
+            )
+    elif path.startswith("/assets/") and response.status_code in (200, 304):
+        response.headers.setdefault(
+            "Cache-Control", "public, max-age=31536000, immutable"
+        )
+
+    return response
+
+
+@app.get("/api/health", tags=["system"])
+async def health_check():
+    return {"status": "ok"}
+
 
 # 1. Register all /api/... routers first
 app.include_router(groups.router)
@@ -58,8 +87,10 @@ async def serve_spa(full_path: str):
         try:
             candidate.relative_to(dist_root)
             if candidate.is_file():
+                if candidate == index_file:
+                    return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
                 return FileResponse(candidate)
         except ValueError:
             raise HTTPException(status_code=404, detail="Not Found")
 
-    return FileResponse(index_file)
+    return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
