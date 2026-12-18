@@ -52,6 +52,9 @@ let wakeLockRequestSeq = 0
 let lastSavedSerialized = ''
 let previouslyFocusedEl = null
 let backgroundInertApplied = false
+let scrollLocked = false
+let prevHtmlOverflow = ''
+let prevBodyPaddingRight = ''
 
 function setAppBackgroundInert(enabled) {
   const appRoot = document.getElementById('app')
@@ -63,6 +66,26 @@ function setAppBackgroundInert(enabled) {
     appRoot.inert = false
     backgroundInertApplied = false
   }
+}
+
+function lockBackgroundScroll() {
+  if (scrollLocked) return
+  const docEl = document.documentElement
+  const scrollbarWidth = Math.max(0, window.innerWidth - docEl.clientWidth)
+  prevHtmlOverflow = docEl.style.overflow
+  prevBodyPaddingRight = document.body.style.paddingRight
+  docEl.style.overflow = 'hidden'
+  if (scrollbarWidth > 0) {
+    document.body.style.paddingRight = `${scrollbarWidth}px`
+  }
+  scrollLocked = true
+}
+
+function unlockBackgroundScroll() {
+  if (!scrollLocked) return
+  document.documentElement.style.overflow = prevHtmlOverflow
+  document.body.style.paddingRight = prevBodyPaddingRight
+  scrollLocked = false
 }
 
 const activePreset = computed(() => getPresetById(config.wallpaperPreset))
@@ -532,6 +555,7 @@ function activateScreensaver() {
   acquireWakeLock()
   revealHud(true)
   fetchWallpapers()
+  lockBackgroundScroll()
   setAppBackgroundInert(true)
   nextTick(() => {
     containerRef.value?.focus({ preventScroll: true })
@@ -553,6 +577,7 @@ function deactivateScreensaver() {
   }
   styleToast.value = ''
   setAppBackgroundInert(false)
+  unlockBackgroundScroll()
   const returnTarget = previouslyFocusedEl
   previouslyFocusedEl = null
   if (returnTarget && returnTarget.isConnected) {
@@ -602,6 +627,7 @@ onBeforeUnmount(() => {
   if (savingHideTimer) window.clearTimeout(savingHideTimer)
   if (styleToastTimer) window.clearTimeout(styleToastTimer)
   setAppBackgroundInert(false)
+  unlockBackgroundScroll()
 })
 </script>
 
